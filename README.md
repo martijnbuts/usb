@@ -9,6 +9,22 @@ ESPHome 2026.12.0-dev (21 Nov 2026), ESP-IDF 6.1.1 (ESPHome's default since
 [`9fb8947`](https://github.com/p1ngb4ck/esphome/commit/9fb894738eb7db8cc642f7e08aad1e957cbaea60)
 (3 Nov 2026) and `usb_host` from this repo (espressif/usb 1.6.1).
 
+> **Update 25 Dec 2026 (what is going into ESPHome itself):** this repo still builds on the fork, but
+> its USB parts are being offered to ESPHome one by one. State of the pull requests on this date:
+>
+> | Part | In ESPHome-dev | Open pull request |
+> |---|---|---|
+> | espressif/usb 1.7.0, `full_speed_only`, devices attached before the start | yes ([#23018](https://github.com/esphome/esphome/pull/23018), [#23025](https://github.com/esphome/esphome/pull/23025), [#24073](https://github.com/esphome/esphome/pull/24073)) | |
+> | Low-speed keyboard or mouse behind a hub with `full_speed_only` | | [#24760](https://github.com/esphome/esphome/pull/24760) |
+> | Both USB controllers of the ESP32-P4 (`dual_port`) | | [#24368](https://github.com/esphome/esphome/pull/24368), [#24568](https://github.com/esphome/esphome/pull/24568) (draft, waits for [esp-usb#704](https://github.com/espressif/esp-usb/pull/704)) |
+> | USB Bluetooth dongles (`usb_bluetooth`) | | [#23026](https://github.com/esphome/esphome/pull/23026), Realtek firmware [#23632](https://github.com/esphome/esphome/pull/23632) (draft) |
+> | USB webcam as a camera (`usb_uvc`) | | [#24566](https://github.com/esphome/esphome/pull/24566) (draft), [#24565](https://github.com/esphome/esphome/pull/24565), infrared camera [esp-usb#712](https://github.com/espressif/esp-usb/pull/712) |
+> | USB audio device by `vid` and `pid` | | [#24576](https://github.com/esphome/esphome/pull/24576) |
+> | List of USB devices and host channels (`usb_devices`) | | [#24068](https://github.com/esphome/esphome/pull/24068), [#24364](https://github.com/esphome/esphome/pull/24364) |
+> | Keyboard and mouse (`usb_hid`) | | not submitted yet |
+>
+> The components in this repo and the versions below have not changed since 21 November.
+
 > **Update 21 Nov 2026 (running on the Waveshare 7B, ESP-IDF 6.1.1):** `main` now has everything
 > below: `usb_host` from this repo with espressif/usb **1.6.1**, `usb_hid`, `lvgl_usb_hid`, and
 > `usb_bluetooth` from the fork.
@@ -617,6 +633,10 @@ Good to know:
 
 ## Webcams
 
+**Update 25 Dec 2026:** a `usb_uvc` component that makes a USB webcam an ESPHome camera is a draft pull
+request for ESPHome: [#24566](https://github.com/esphome/esphome/pull/24566). It was tested on an ESP32-P4 with a Sandberg 134-40 webcam. It uses
+ESPHome's own `usb_host`, not the one in this repo. The rest of this section is about the fork.
+
 **Picture: not with this setup.** The fork does contain an experimental `usb_uvc` component: it
 negotiates an MJPEG or uncompressed stream with a UVC (standard USB video) camera, streams it over
 isochronous transfers and assembles frames in two PSRAM buffers. But it only hands those frames to
@@ -641,8 +661,8 @@ reported this working in ESPHome yet; with `full_speed_only: true` the webcam ru
 
 The ESP32-P4 has no radio. On the Waveshare 7B the ESP32-C6 gives it WiFi and Bluetooth LE
 (`esp32_hosted`); Bluetooth **Classic** (older keyboards, most gamepads, audio) is not there. A USB
-Bluetooth dongle can add it, through the fork's `usb_bluetooth`. Upstream ESPHome-dev has no such
-component (checked 13 Nov 2026).
+Bluetooth dongle can add it, through the fork's `usb_bluetooth`. A component for ESPHome itself is open as
+[#23026](https://github.com/esphome/esphome/pull/23026) (state of 25 Dec 2026).
 
 **Status (21 Nov 2026): level 1 runs on the Waveshare 7B** with a TP-Link UB500 (RTL8761BU) behind a
 hub: detected, firmware loaded, unplug and replug handled. Levels 2 and 3 are not tried.
