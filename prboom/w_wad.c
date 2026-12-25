@@ -176,6 +176,10 @@ static void W_AddFile(wadfile_info_t *wadfile)
     lump_p->locks = 0;
     lump_p->ptr = NULL;
     memcpy(lump_p->name, fileinfo->name, 8);
+    // Lumps in memory are used in place, without W_Read()
+    if (wadfile->data && lump_p->size > 0 &&
+        (lump_p->position > wadfile->size || lump_p->size > wadfile->size - lump_p->position))
+      I_Error("The WAD file is damaged");
   }
 
   free(lumpindex);

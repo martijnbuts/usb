@@ -590,7 +590,7 @@ static void CheckIWAD(wadfile_info_t *iwad,GameMode_t *gmode,boolean *hassec)
     if (!iwad)
       I_Error("CheckIWAD: Can't open NULL IWAD");
 
-    if (iwad->data)
+    if (iwad->data && iwad->size >= sizeof(header))
       memcpy(&header, iwad->data, sizeof(header));
     else if ((fp = fopen(iwad->name, "rb")))
       fread(&header, sizeof(header), 1, fp);
@@ -607,7 +607,11 @@ static void CheckIWAD(wadfile_info_t *iwad,GameMode_t *gmode,boolean *hassec)
       header.numlumps = LONG(header.numlumps);
       header.infotableofs = LONG(header.infotableofs);
       length = header.numlumps;
-      fileinfo = calloc(sizeof(filelump_t), length);
+      if (iwad->data && (header.numlumps < 0 || (size_t)header.infotableofs > iwad->size ||
+          length > (iwad->size - header.infotableofs) / sizeof(filelump_t)))
+        I_Error("The WAD file is damaged");
+      if (!(fileinfo = calloc(sizeof(filelump_t), length)))
+        I_Error("The WAD file is damaged");
 
       if (iwad->data)
         memcpy(fileinfo, iwad->data + header.infotableofs, sizeof(filelump_t) * length);
@@ -712,8 +716,16 @@ static void D_DoomMainSetup(void)
   lprintf(LO_INFO, "M_LoadDefaults: Load system defaults.\n");
   M_LoadDefaults(); // load before initing other systems
 
+  // The host has it in memory
+  if (doom_wad_data)
+    wadfiles[numwadfiles++] = (wadfile_info_t){
+        .name = strdup(doom_wad_name),
+        .data = doom_wad_data,
+        .size = doom_wad_size,
+        .handle = NULL,
+    };
   // Try loading iwad specified as parameter
-  if ((p = M_CheckParm("-iwad")) && (++p < myargc))
+  else if ((p = M_CheckParm("-iwad")) && (++p < myargc))
     D_AddFile(myargv[p]);
 
   // If that fails then try known standard iwad names

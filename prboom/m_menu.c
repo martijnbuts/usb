@@ -1376,14 +1376,11 @@ static void M_ReadSaveStrings(void)
 {
   for (int i = 0 ; i < 8 ; i++) {
     char name[PATH_MAX+1];
-    FILE *fp;
 
     G_SaveGameName(name,sizeof(name),i,false);
 
-    if ((fp = fopen(name, "rb"))) {
-      fread(&savegamestrings[i], SAVESTRINGSIZE, 1, fp);
-      //sprintf(&savegamestrings[i], "Slot %d", i);
-      fclose(fp);
+    if (doom_load_file(name, savegamestrings[i], SAVESTRINGSIZE) >= SAVESTRINGSIZE) {
+      savegamestrings[i][SAVESTRINGSIZE - 1] = 0;
       LoadMenue[i].status = 1;
     } else {
       sprintf(savegamestrings[i], "Slot %d (empty)", i);

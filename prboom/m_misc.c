@@ -39,7 +39,7 @@
 
 #include <stdio.h>
 #include <errno.h>
-#include <limits.h>
+#include <stdarg.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -79,44 +79,12 @@ static inline void I_EndRead(void) {}
 
 boolean M_WriteFile(char const *name, void *source, int length)
 {
-  FILE *fp;
-  char temp[PATH_MAX + 5];
-  byte check[256];
-  int pos, ok;
+  int ok;
 
   errno = 0;
-
-  // Write to a second file first, so that a failed write leaves the old file as it was
-  snprintf(temp, sizeof(temp), "%s.new", name);
-  if (!(fp = fopen(temp, "wb")))       // Try opening file
-    return 0;                          // Could not open file for writing
-
   I_BeginRead();                       // Disk icon on
-  ok = fwrite(source, length, 1, fp) == 1;
-  ok = fclose(fp) == 0 && ok;          // The last data is written here
-
-  // A worn card can report success and store nothing
-  if (ok && (fp = fopen(temp, "rb")) != NULL)
-  {
-    for (pos = 0; ok && pos < length; pos += sizeof(check))
-    {
-      size_t part = length - pos < (int)sizeof(check) ? length - pos : sizeof(check);
-      ok = fread(check, part, 1, fp) == 1 && memcmp(check, (byte *)source + pos, part) == 0;
-    }
-    fclose(fp);
-  }
-  else
-    ok = 0;
+  ok = doom_store_file(name, source, length);
   I_EndRead();                         // Disk icon off
-
-  if (ok)
-  {
-    remove(name);                      // FAT cannot rename over a file that exists
-    ok = rename(temp, name) == 0;
-  }
-  else
-    remove(temp);
-
   return ok;
 }
 
@@ -128,30 +96,21 @@ boolean M_WriteFile(char const *name, void *source, int length)
 
 int M_ReadFile(char const *name, byte **buffer)
 {
-  FILE *fp;
+  int length = doom_load_file(name, NULL, 0);
 
-  if ((fp = fopen(name, "rb")))
+  if (length >= 0)
     {
-      size_t length;
-
       I_BeginRead();
-      fseek(fp, 0, SEEK_END);
-      length = ftell(fp);
-      fseek(fp, 0, SEEK_SET);
-      lprintf(LO_INFO, "M_ReadFile: %s length=%lu\n", name, (unsigned long)length);
+      lprintf(LO_INFO, "M_ReadFile: %s length=%d\n", name, length);
       *buffer = Z_Malloc(length, PU_STATIC, 0);
-      if (fread(*buffer, 1, length, fp) == length)
-        {
-          fclose(fp);
-          I_EndRead();
-          return length;
-        }
-      fclose(fp);
+      if (doom_load_file(name, *buffer, length) != length)
+        length = -1;
+      I_EndRead();
     }
 
   /* cph 2002/08/10 - this used to return 0 on error, but that's ambiguous,
    * because we could have a legit 0-length file. So make it -1. */
-  return -1;
+  return length;
 }
 
 //
@@ -662,35 +621,51 @@ bool configuration_loaded;
 // M_SaveDefaults
 //
 
+#define CONFIG_MAX 32768
+static char *config_text;
+static size_t config_length;
+
+static void config_printf(const char *format, ...)
+{
+  va_list args;
+  va_start(args, format);
+  int added = vsnprintf(config_text + config_length, CONFIG_MAX - config_length, format, args);
+  va_end(args);
+  if (added > 0 && config_length + added < CONFIG_MAX)
+    config_length += added;
+}
+
 void M_SaveDefaults(void)
 {
-  FILE *f = fopen(configfile, "w");
-  if (!f)
+  // Not from the engine's memory, which can be full at the end of a game
+  if (!(config_text = doom_host_alloc(CONFIG_MAX)))
     return; // can't write the file, but don't complain
+  config_length = 0;
 
-  fprintf(f, "# Doom config file\n");
-  fprintf(f, "# Format:\n");
-  fprintf(f, "# variable   value\n");
+  config_printf("# Doom config file\n");
+  config_printf("# Format:\n");
+  config_printf("# variable   value\n");
 
   for (int i = 0; i < numdefaults; i++)
   {
     if (defaults[i].type == def_none)
     {
-      fprintf(f, "\n# %s\n", defaults[i].name);
+      config_printf("\n# %s\n", defaults[i].name);
     }
     else if (!IS_STRING(defaults[i]))
     {
       if (defaults[i].type == def_hex)
-        fprintf(f, "%-25s 0x%x\n", defaults[i].name, *(defaults[i].location.pi));
+        config_printf("%-25s 0x%x\n", defaults[i].name, *(defaults[i].location.pi));
       else
-        fprintf(f, "%-25s %5i\n", defaults[i].name, *(defaults[i].location.pi));
+        config_printf("%-25s %5i\n", defaults[i].name, *(defaults[i].location.pi));
     }
     else
     {
-      fprintf(f, "%-25s \"%s\"\n", defaults[i].name, *(defaults[i].location.ppsz));
+      config_printf("%-25s \"%s\"\n", defaults[i].name, *(defaults[i].location.ppsz));
     }
   }
-  fclose (f);
+  doom_store_file(configfile, config_text, config_length);
+  doom_host_release(config_text);
 }
 
 /*
@@ -733,26 +708,30 @@ void M_LoadDefaults(void)
 
   configuration_loaded = true;
   // read the file in, overriding any set defaults
-  FILE* f = fopen(configfile, "r");
-  if (!f)
+  int size = doom_load_file(configfile, NULL, 0);
+  char *text = size > 0 ? calloc(1, size + 1) : NULL;
+  if (!text || doom_load_file(configfile, text, size) != size)
   {
+    free(text);
     lprintf(LO_WARN, " failed to read config from: %s\n", configfile);
     return;
   }
 
   lprintf(LO_CONFIRM, " reading config from: %s\n", configfile);
-  while (!feof(f))
+  for (char *line = text, *next; line; line = next)
   {
+    if ((next = strchr(line, '\n')))
+      *next++ = 0;
     char def[80], strparm[100];
     int parm = 0;
 
-    if (fscanf (f, "%79s %[^\n]\n", def, strparm) != 2)
+    if (sscanf(line, "%79s %99[^\r\n]", def, strparm) != 2)
       continue;
 
     if (!isalnum(def[0]))
       continue;
 
-    bool isstring = (strparm[0] == '"');
+    bool isstring = (strparm[0] == '"' && strlen(strparm) >= 2);
     if (isstring) {
       size_t len = strlen(strparm);
       memmove(strparm, strparm + 1, len - 2);
@@ -785,5 +764,5 @@ void M_LoadDefaults(void)
         break;
       }
   }
-  fclose(f);
+  free(text);
 }

@@ -90,6 +90,9 @@ void doom_free(void *memory) {
   host.release(block);
 }
 
+void *doom_host_alloc(size_t size) { return host.alloc(size); }
+void doom_host_release(void *memory) { host.release(memory); }
+
 void *doom_calloc(size_t count, size_t size) {
   void *memory = doom_malloc(count * size);
   if (memory != NULL)
@@ -138,6 +141,62 @@ int doom_fclose(FILE *file) {
       files[i] = NULL;
   }
   return fclose(file);
+}
+
+const void *doom_wad_data;
+const char *doom_wad_name;
+size_t doom_wad_size;
+
+static const char *name_of(const char *path) {
+  const char *slash = strrchr(path, '/');
+  return slash == NULL ? path : slash + 1;
+}
+
+int doom_load_file(const char *path, void *buffer, size_t size) {
+  if (host.load_file != NULL)
+    return host.load_file(host.context, name_of(path), buffer, size);
+  FILE *file = fopen(path, "rb");
+  if (file == NULL)
+    return -1;
+  int length = -1;
+  if (fseek(file, 0, SEEK_END) == 0 && (length = ftell(file)) >= 0 && size > 0) {
+    if (size > (size_t) length)
+      size = length;
+    if (fseek(file, 0, SEEK_SET) != 0 || (size > 0 && fread(buffer, size, 1, file) != 1))
+      length = -1;
+  }
+  fclose(file);
+  return length;
+}
+
+/* Writes a second file first, so that a failed write leaves the old one as it was */
+int doom_store_file(const char *path, const void *data, size_t size) {
+  if (host.store_file != NULL)
+    return host.store_file(host.context, name_of(path), data, size);
+  char temp[256];
+  if (snprintf(temp, sizeof(temp), "%s.new", path) >= (int) sizeof(temp))
+    return false;
+  FILE *file = fopen(temp, "wb");
+  if (file == NULL)
+    return false;
+  bool ok = fwrite(data, size, 1, file) == 1;
+  ok = fclose(file) == 0 && ok; /* the last data is written here */
+  /* A worn card can report success and store nothing */
+  file = ok ? fopen(temp, "rb") : NULL;
+  ok = file != NULL;
+  uint8_t part[256];
+  for (size_t done = 0; ok && done < size; done += sizeof(part)) {
+    const size_t count = size - done < sizeof(part) ? size - done : sizeof(part);
+    ok = fread(part, count, 1, file) == 1 && memcmp(part, (const uint8_t *) data + done, count) == 0;
+  }
+  if (file != NULL)
+    fclose(file);
+  if (!ok) {
+    remove(temp);
+    return false;
+  }
+  remove(path); /* FAT cannot rename over a file that exists */
+  return rename(temp, path) == 0;
 }
 
 /* ── Leaving ────────────────────────────────────────────────────────────────────────────────────────────── */
@@ -488,6 +547,9 @@ bool doom_engine_run(const struct doom_host *new_host, struct doom_result *resul
   memcpy(initial_values, _doom_data_start, data_size);
   memset(_doom_bss_start, 0, _doom_bss_end - _doom_bss_start);
   host = *new_host;
+  doom_wad_data = host.wad_data;
+  doom_wad_name = host.wad;
+  doom_wad_size = host.wad_size;
 
   static const char *arguments[8];
   int count = 0;
@@ -508,7 +570,7 @@ bool doom_engine_run(const struct doom_host *new_host, struct doom_result *resul
 
   if (audio_running)
     host.audio_stop(host.context);
-  if (configuration_loaded)
+  if (configuration_loaded && setjmp(leave) == 0)
     M_SaveDefaults();
   for (int i = 0; i < MAX_FILES; i++) {
     if (files[i] != NULL)

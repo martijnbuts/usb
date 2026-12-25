@@ -30,8 +30,10 @@ struct doom_event {
 /* All functions are called from the thread of doom_engine_run(), except audio_fill() which is yours to call */
 struct doom_host {
   void *context;
-  const char *wad;            /* full path of the IWAD */
-  const char *save_directory; /* must exist; also holds prboom.cfg */
+  const char *wad;            /* full path of the IWAD, or only a name for messages with wad_data */
+  const void *wad_data;       /* the IWAD in memory that can be read during the whole run, such as mapped flash; or NULL */
+  size_t wad_size;
+  const char *save_directory; /* must exist; also holds prboom.cfg. Not used with load_file and store_file */
   size_t memory_limit;        /* bytes; the engine drops cached graphics to stay below it */
   volatile bool *stop;        /* set from any thread to end the game */
   void *(*alloc)(size_t size);
@@ -46,6 +48,10 @@ struct doom_host {
      Both may be NULL for no sound. audio_stop must wait until no call is running. */
   void (*audio_start)(void *context);
   void (*audio_stop)(void *context);
+  /* Set both to keep the saved games and settings yourself, or leave both NULL to use save_directory.
+     load_file copies at most size bytes and returns the size of the whole file, or -1 when there is none. */
+  int (*load_file)(void *context, const char *name, void *buffer, size_t size);
+  bool (*store_file)(void *context, const char *name, const void *data, size_t size);
 };
 
 struct doom_result {

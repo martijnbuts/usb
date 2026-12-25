@@ -1,3 +1,5 @@
+#include <fcntl.h>
+#include <sys/mman.h>
 #include "../engine/include/doom_engine.h"
 #include <malloc.h>
 #include <stdio.h>
@@ -22,7 +24,12 @@ static void fr(void*c,const uint8_t*p,const uint16_t*pal){(void)c;memcpy(last,p,
 static bool ev(void*c,struct doom_event*e){(void)c;while(script[pos].what&&script[pos].frame<=frame_no){const struct step*s=&script[pos++];memset(e,0,sizeof*e);char n[64];switch(s->what){case'D':e->type=DOOM_EVENT_KEY_DOWN;e->key=s->a;return true;case'U':e->type=DOOM_EVENT_KEY_UP;e->key=s->a;return true;case'M':e->type=DOOM_EVENT_MOUSE;e->dx=s->a;e->buttons=s->b;return true;case'W':e->type=DOOM_EVENT_MOUSE;e->wheel=s->a;return true;case'P':snprintf(n,64,"%s_%d",tag,s->a);pic(n);break;case'S':stop=true;break;}}return false;}
 static void as(void*c){(void)c;audio=true;} static void ae(void*c){(void)c;audio=false;}
 static size_t limit=6<<20;
-static bool play(const char*t,const char*wad,const struct step*s,struct doom_result*r){strcpy(tag,t);script=s;pos=0;frame_no=0;stop=false;struct doom_host h={.wad=wad,.save_directory="/home/claude/doom/save",.memory_limit=limit,.stop=&stop,.alloc=al,.release=rel,.time_us=tim,.sleep_ms=slp,.log=lg,.frame=fr,.poll_event=ev,.audio_start=as,.audio_stop=ae};double a=now();bool ok=doom_engine_run(&h,r);render_time=now()-a;return ok;}
+/* Spel in het geheugen (alleen-lezen, zoals flash) en opslag bij de host */
+static const void*mem_wad;static size_t mem_size;static bool host_files;static struct{char name[32];char*data;size_t size;}store[16];
+static int lf(void*c,const char*n,void*b,size_t z){(void)c;for(int i=0;i<16;i++)if(store[i].data&&!strcmp(store[i].name,n)){memcpy(b,store[i].data,z<store[i].size?z:store[i].size);return store[i].size;}return -1;}
+static bool sf(void*c,const char*n,const void*d,size_t z){(void)c;int k=-1;for(int i=15;i>=0;i--)if(!store[i].data||!strcmp(store[i].name,n))k=i;for(int i=0;i<16;i++)if(store[i].data&&!strcmp(store[i].name,n))k=i;free(store[k].data);strcpy(store[k].name,n);store[k].data=malloc(z);memcpy(store[k].data,d,z);store[k].size=z;return true;}
+
+static bool play(const char*t,const char*wad,const struct step*s,struct doom_result*r){strcpy(tag,t);script=s;pos=0;frame_no=0;stop=false;struct doom_host h={.wad=wad,.wad_data=mem_wad,.wad_size=mem_size,.load_file=host_files?lf:NULL,.store_file=host_files?sf:NULL,.save_directory="/home/claude/doom/save",.memory_limit=limit,.stop=&stop,.alloc=al,.release=rel,.time_us=tim,.sleep_ms=slp,.log=lg,.frame=fr,.poll_event=ev,.audio_start=as,.audio_stop=ae};double a=now();bool ok=doom_engine_run(&h,r);render_time=now()-a;return ok;}
 #define TAP(f,k) {f,'D',k,0},{f+2,'U',k,0}
 #define ENTER 0x28
 #define ESC 0x29
@@ -52,6 +59,12 @@ int main(int c,char**v){(void)c;const char*wad=v[1];verbose=getenv("V")!=NULL;st
  FILE*f=fopen("/tmp/fout.wad","wb");fwrite("rommel rommel",13,1,f);fclose(f);CHECK(!play("fout","/tmp/fout.wad",title,&r));printf("foute WAD: '%s'\n",r.message);
  int schoon=0;for(long k=0;k<3000;k+=k<60?1:37){read_left=k;bool ok=play("leesfout",wad,level,&r);if(!ok){schoon++;CHECK(r.message[0]);}CHECK(live_blocks==base_blocks);}read_left=-1;printf("leesfouten: %d keer netjes gestopt\n",schoon);CHECK(schoon>60);
  {char q[2][99];struct stat v0,v1;(void)q;CHECK(play("level",wad,level,&r));system("cd /home/claude/doom/save; md5sum *.dsg > /tmp/voor.md5");drop_writes=true;CHECK(play("level",wad,level,&r));drop_writes=false;CHECK(system("cd /home/claude/doom/save; md5sum -c --quiet /tmp/voor.md5 && ! ls *.new 2>/dev/null")==0);printf("kaart die niets bewaart: oude opslag nog heel\n");(void)v0;(void)v1;}
+ {int fd=open(wad,O_RDONLY);struct stat v;fstat(fd,&v);mem_size=v.st_size;mem_wad=mmap(NULL,mem_size,PROT_READ,MAP_PRIVATE,fd,0);host_files=true;
+  CHECK(play("mem",wad,title,&r));printf("uit geheugen: piek %zu KB '%s'\n",r.peak_memory/1024,r.message);CHECK(play("memlevel",wad,level,&r));printf("level uit geheugen: piek %zu KB '%s'\n",r.peak_memory/1024,r.message);CHECK(play("memload",wad,load,&r));CHECK(play("memcheat",wad,cheat,&r));CHECK(play("memdemo",wad,demo,&r));
+  for(int i=0;i<16;i++)if(store[i].data)printf("bewaard: %s %zu\n",store[i].name,store[i].size);CHECK(live_blocks==base_blocks);
+  for(size_t m=6;m>=1;m--){limit=m<<20;bool ok=play("krapmem",wad,level,&r);printf("geheugen, limiet %zu MB: %s piek %zu KB '%s'\n",m,ok?"goed":"FOUT",r.peak_memory/1024,r.message);}limit=6<<20;
+  size_t vol=mem_size;for(size_t cut=vol;cut>100;cut=cut*7/10){mem_size=cut;bool ok=play("afgekapt",wad,level,&r);CHECK(ok==(cut==vol));}
+  mem_wad=NULL;mem_size=0;host_files=false;}
  audio_time=0;audio_blocks=0;CHECK(play("demo",wad,demo,&r));printf("demo: piek %zu KB, %u beelden in %.2f s (%.0f/s), geluid %.0f us per blok '%s'\n",r.peak_memory/1024,r.frames,render_time,r.frames/render_time,1e6*audio_time/audio_blocks,r.message);
  for(size_t m=6;m>=2;m--){limit=m<<20;bool ok=play("krap",wad,level,&r);printf("limiet %zu MB: %s piek %zu KB '%s'\n",m,ok?"goed":"FOUT",r.peak_memory/1024,r.message);}limit=6<<20;
  int n=getenv("N")?atoi(getenv("N")):100;for(int i=0;i<n;i++){CHECK(play("herhaal",wad,i%3?level:quit,&r));CHECK(live_blocks==base_blocks);}
