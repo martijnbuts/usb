@@ -393,22 +393,20 @@ void W_Init(void)
 //
 int W_Read(void *dest, size_t size, size_t offset, wadfile_info_t *wad)
 {
-  if (offset >= wad->size)
-  {
-    lprintf(LO_WARN, "W_Read: offset %d > %d\n", offset, wad->size);
-  }
-  else if (wad->data)
+  if (size == 0)
+    return 0;
+  // Everything after this trusts the data, so stop here when it is not there: the file is damaged, or the card
+  // was removed or cannot be read
+  if (offset > wad->size || size > wad->size - offset)
+    I_Error("The WAD file is damaged");
+  if (wad->data)
   {
     memcpy(dest, wad->data + offset, size);
     return size;
   }
-  else if (wad->handle)
-  {
-    fseek(wad->handle, offset, SEEK_SET);
-    fread(dest, size, 1, wad->handle);
-    return size;
-  }
-  return -1;
+  if (!wad->handle || fseek(wad->handle, offset, SEEK_SET) != 0 || fread(dest, size, 1, wad->handle) != 1)
+    I_Error("Cannot read the WAD file");
+  return size;
 }
 
 //

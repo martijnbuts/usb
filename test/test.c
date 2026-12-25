@@ -36,6 +36,11 @@ static const struct step quit[]={STARTGAME,TAP(100,0x43),TAP(110,0x1C),{400,'S',
 static const struct step demo[]={{3000,'S',0,0},{0}};
 static const struct step cheat[]={STARTGAME,TAP(100,0x0C),TAP(104,0x07),TAP(108,0x09),TAP(112,0x04),{130,'W',1,0},{170,'P',0,0},{171,'W',1,0},{210,'P',1,0},{211,'W',1,0},{250,'P',2,0},{260,'S',0,0},{0}};  /* idfa */
 int fails;
+/* Kapotte SD-kaart: lezen faalt vanaf de n-de keer, of schrijven zegt goed maar bewaart niets */
+static long read_left=-1; static bool drop_writes;
+size_t __real_fread(void*,size_t,size_t,FILE*); size_t __real_fwrite(const void*,size_t,size_t,FILE*);
+size_t __wrap_fread(void*p,size_t s,size_t n,FILE*f){if(read_left==0)return 0;if(read_left>0)read_left--;return __real_fread(p,s,n,f);}
+size_t __wrap_fwrite(const void*p,size_t s,size_t n,FILE*f){if(!drop_writes)return __real_fwrite(p,s,n,f);char*z=calloc(s,n);__real_fwrite(z,s,n,f);free(z);return n;}
 #define CHECK(x) do{if(!(x)){printf("FOUT regel %d: %s\n",__LINE__,#x);fails++;}}while(0)
 int main(int c,char**v){(void)c;const char*wad=v[1];verbose=getenv("V")!=NULL;struct doom_result r;mkdir("/home/claude/doom/save",0755);mkdir("/home/claude/doom/out",0755);
  CHECK(play("title",wad,title,&r));printf("titel: piek %zu KB, beelden %u, opgeruimd %u, '%s'\n",r.peak_memory/1024,r.frames,r.leaked_blocks,r.message);size_t base_blocks=live_blocks;
@@ -45,6 +50,8 @@ int main(int c,char**v){(void)c;const char*wad=v[1];verbose=getenv("V")!=NULL;st
  CHECK(play("quit",wad,quit,&r));printf("afsluiten via menu: beelden %u\n",r.frames);CHECK(r.frames<300);
  CHECK(!play("weg","/tmp/bestaatniet.wad",title,&r));printf("ontbrekende WAD: '%s'\n",r.message);
  FILE*f=fopen("/tmp/fout.wad","wb");fwrite("rommel rommel",13,1,f);fclose(f);CHECK(!play("fout","/tmp/fout.wad",title,&r));printf("foute WAD: '%s'\n",r.message);
+ int schoon=0;for(long k=0;k<3000;k+=k<60?1:37){read_left=k;bool ok=play("leesfout",wad,level,&r);if(!ok){schoon++;CHECK(r.message[0]);}CHECK(live_blocks==base_blocks);}read_left=-1;printf("leesfouten: %d keer netjes gestopt\n",schoon);CHECK(schoon>60);
+ {char q[2][99];struct stat v0,v1;(void)q;CHECK(play("level",wad,level,&r));system("cd /home/claude/doom/save; md5sum *.dsg > /tmp/voor.md5");drop_writes=true;CHECK(play("level",wad,level,&r));drop_writes=false;CHECK(system("cd /home/claude/doom/save; md5sum -c --quiet /tmp/voor.md5 && ! ls *.new 2>/dev/null")==0);printf("kaart die niets bewaart: oude opslag nog heel\n");(void)v0;(void)v1;}
  audio_time=0;audio_blocks=0;CHECK(play("demo",wad,demo,&r));printf("demo: piek %zu KB, %u beelden in %.2f s (%.0f/s), geluid %.0f us per blok '%s'\n",r.peak_memory/1024,r.frames,render_time,r.frames/render_time,1e6*audio_time/audio_blocks,r.message);
  for(size_t m=6;m>=2;m--){limit=m<<20;bool ok=play("krap",wad,level,&r);printf("limiet %zu MB: %s piek %zu KB '%s'\n",m,ok?"goed":"FOUT",r.peak_memory/1024,r.message);}limit=6<<20;
  int n=getenv("N")?atoi(getenv("N")):100;for(int i=0;i<n;i++){CHECK(play("herhaal",wad,i%3?level:quit,&r));CHECK(live_blocks==base_blocks);}

@@ -39,6 +39,7 @@
 
 #include <stdio.h>
 #include <errno.h>
+#include <limits.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -79,21 +80,44 @@ static inline void I_EndRead(void) {}
 boolean M_WriteFile(char const *name, void *source, int length)
 {
   FILE *fp;
+  char temp[PATH_MAX + 5];
+  byte check[256];
+  int pos, ok;
 
   errno = 0;
 
-  if (!(fp = fopen(name, "wb")))       // Try opening file
+  // Write to a second file first, so that a failed write leaves the old file as it was
+  snprintf(temp, sizeof(temp), "%s.new", name);
+  if (!(fp = fopen(temp, "wb")))       // Try opening file
     return 0;                          // Could not open file for writing
 
   I_BeginRead();                       // Disk icon on
-  length = fwrite(source, length, 1, fp);   // Write data
-  fclose(fp);
+  ok = fwrite(source, length, 1, fp) == 1;
+  ok = fclose(fp) == 0 && ok;          // The last data is written here
+
+  // A worn card can report success and store nothing
+  if (ok && (fp = fopen(temp, "rb")) != NULL)
+  {
+    for (pos = 0; ok && pos < length; pos += sizeof(check))
+    {
+      size_t part = length - pos < (int)sizeof(check) ? length - pos : sizeof(check);
+      ok = fread(check, part, 1, fp) == 1 && memcmp(check, (byte *)source + pos, part) == 0;
+    }
+    fclose(fp);
+  }
+  else
+    ok = 0;
   I_EndRead();                         // Disk icon off
 
-  if (!length)                         // Remove partially written file
-    remove(name);
+  if (ok)
+  {
+    remove(name);                      // FAT cannot rename over a file that exists
+    ok = rename(temp, name) == 0;
+  }
+  else
+    remove(temp);
 
-  return length;
+  return ok;
 }
 
 /*

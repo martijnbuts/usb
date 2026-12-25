@@ -8,6 +8,7 @@ changed variable behind, so it can be started again.
 - Changed here: mouse, WASD and mouse wheel; sleeping between tics; `port/` for memory, files, sound, input and picture
   through `struct doom_host`.
 - `test/` builds it for a 32-bit PC and plays scripted games with [Freedoom](https://freedoom.github.io).
-- No game data is included. You need the `DOOM.WAD` of your own copy, or Freedoom.
+- `prboom/prboom_wad.h` holds the support file of PrBoom 2.5.0 (`prboom.wad`: fonts, menu pictures), under the same
+  license. The game data itself is not included: you need the `DOOM.WAD` of your own copy, or Freedoom.
 
 License: GNU GPL, version 2 or later, see `prboom/COPYING`. Authors: `prboom/AUTHORS`.

@@ -8,5 +8,5 @@ for f in $SRC; do o=build/${f%.c}.o; if [ engine/prboom/$f -nt $o ] || [ engine/
 gcc $F -Wall -include engine/port/doom_redirect.h -c engine/port/doom_port.c -o build/port.tmp
 objcopy --rename-section .data=doom_data --rename-section .bss=doom_bss build/port.tmp build/doom_port.o
 gcc -m32 -no-pie -O1 -g -Wall $X -c test/test.c -o build/test_main.obj
-gcc -m32 -no-pie $X -Wl,--defsym=_doom_data_start=__start_doom_data,--defsym=_doom_data_end=__stop_doom_data,--defsym=_doom_bss_start=__start_doom_bss,--defsym=_doom_bss_end=__stop_doom_bss build/*.o build/test_main.obj -lm -o build/doomtest
+gcc -m32 -no-pie $X -Wl,--wrap=fread,--wrap=fwrite -Wl,--defsym=_doom_data_start=__start_doom_data,--defsym=_doom_data_end=__stop_doom_data,--defsym=_doom_bss_start=__start_doom_bss,--defsym=_doom_bss_end=__stop_doom_bss build/*.o build/test_main.obj -lm -o build/doomtest
 size -A build/doomtest | grep -E "doom_|^.data|^.bss|^.text|rodata"
