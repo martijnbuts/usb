@@ -8,5 +8,6 @@ idf_component_register(
     LDFRAGMENTS "doom_engine.lf")
 target_compile_definitions(${COMPONENT_LIB} PRIVATE HAVE_CONFIG_H RETRO_GO)
 target_compile_options(${COMPONENT_LIB} PRIVATE
-    -std=gnu17 -O2 -w -fno-common
+    # One section per variable and no separate sections for small ones, see doom_engine.lf
+    -std=gnu17 -O2 -w -fno-common -fdata-sections -msmall-data-limit=0
     "SHELL:-include ${CMAKE_CURRENT_LIST_DIR}/port/doom_redirect.h")

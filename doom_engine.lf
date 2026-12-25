@@ -1,15 +1,13 @@
-# All variables of the engine together, with symbols around them, so doom_port.c can reset them.
-# The ones that start at zero go to PSRAM.
+# All variables of the engine together, sorted by name, so doom_port.c can reset them: it has a first and a last
+# variable in each group. SURROUND cannot be used for this: on the ESP32-P4 the linker script has two places for
+# data, and the symbols then end up around the empty one. The variables that start at zero go to PSRAM.
 [sections:doom_data]
 entries:
     .data+
-    .sdata+
 
 [sections:doom_bss]
 entries:
     .bss+
-    .sbss+
-    COMMON
 
 [scheme:doom_engine]
 entries:
@@ -20,5 +18,5 @@ entries:
 archive: libdoom_engine.a
 entries:
     * (doom_engine);
-        doom_data -> dram0_data SURROUND(doom_data),
-        doom_bss -> extern_ram SURROUND(doom_bss)
+        doom_data -> dram0_data SORT(name),
+        doom_bss -> extern_ram SORT(name)

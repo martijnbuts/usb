@@ -46,7 +46,19 @@ static bool has_error;
 /* ── Clean start ─────────────────────────────────────────────────────────────────────────────────────────
  * The build puts all variables of the engine in two sections. A run ends by putting their initial values
  * back, so between two runs nothing is kept outside those sections. */
+#ifdef ESP_PLATFORM
+/* doom_engine.lf sorts the sections by name: 0 comes before and ~ after every variable */
+static char _doom_data_start[16] __attribute__((section(".data.0"), aligned(16), used)) = {1};
+static char _doom_data_end[16] __attribute__((section(".data.~"), aligned(16), used)) = {1};
+static char _doom_bss_start[16] __attribute__((section(".bss.0"), aligned(16), used));
+static char _doom_bss_end[16] __attribute__((section(".bss.~"), aligned(16), used));
+#else
 extern char _doom_data_start[], _doom_data_end[], _doom_bss_start[], _doom_bss_end[];
+#endif
+
+static bool is_between(const void *variable, const char *start, const char *end) {
+  return (const char *) variable >= start && (const char *) variable < end;
+}
 
 /* ── Memory ─────────────────────────────────────────────────────────────────────────────────────────────── */
 struct block {
@@ -538,10 +550,19 @@ void I_SetMusicVolume(int volume) {
 bool doom_engine_run(const struct doom_host *new_host, struct doom_result *result) {
   memset(result, 0, sizeof(*result));
   const size_t data_size = _doom_data_end - _doom_data_start;
+  /* Variables from different files, at zero and not: the build must have put them where they can be reset */
+  if (!is_between(&snd_card, _doom_data_start, _doom_data_end) || !is_between(&usegamma, _doom_bss_start, _doom_bss_end) ||
+      !is_between(&precache, _doom_data_start, _doom_data_end) || !is_between(&gametic, _doom_bss_start, _doom_bss_end) ||
+      !is_between(&host, _doom_bss_start, _doom_bss_end)) {
+    result->error = true;
+    snprintf(result->message, sizeof(result->message), "The build placed the variables wrong (%u bytes)",
+             (unsigned) data_size);
+    return false;
+  }
   char *const initial_values = new_host->alloc(data_size);
   if (initial_values == NULL) {
     result->error = true;
-    snprintf(result->message, sizeof(result->message), "No memory to start");
+    snprintf(result->message, sizeof(result->message), "No memory to start (%u bytes)", (unsigned) data_size);
     return false;
   }
   memcpy(initial_values, _doom_data_start, data_size);
