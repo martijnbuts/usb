@@ -1,0 +1,24 @@
+# All variables of the engine together, with symbols around them, so doom_port.c can reset them.
+# The ones that start at zero go to PSRAM.
+[sections:doom_data]
+entries:
+    .data+
+    .sdata+
+
+[sections:doom_bss]
+entries:
+    .bss+
+    .sbss+
+    COMMON
+
+[scheme:doom_engine]
+entries:
+    doom_data -> dram0_data
+    doom_bss -> extern_ram
+
+[mapping:doom_engine]
+archive: libdoom_engine.a
+entries:
+    * (doom_engine);
+        doom_data -> dram0_data SURROUND(doom_data),
+        doom_bss -> extern_ram SURROUND(doom_bss)

@@ -44,11 +44,9 @@ static char error_text[160];
 static bool has_error;
 
 /* ── Clean start ─────────────────────────────────────────────────────────────────────────────────────────
- * The build puts all variables of the engine in two sections; the first run copies the initial values. */
-extern char doom_data_start[], doom_data_end[], doom_bss_start[], doom_bss_end[];
-#define KEEP __attribute__((section(".doom_keep")))
-static char *initial_values KEEP;
-static bool running KEEP;
+ * The build puts all variables of the engine in two sections. A run ends by putting their initial values
+ * back, so between two runs nothing is kept outside those sections. */
+extern char _doom_data_start[], _doom_data_end[], _doom_bss_start[], _doom_bss_end[];
 
 /* ── Memory ─────────────────────────────────────────────────────────────────────────────────────────────── */
 struct block {
@@ -123,8 +121,13 @@ static FILE *files[MAX_FILES];
 
 FILE *doom_fopen(const char *path, const char *mode) {
   for (int i = 0; i < MAX_FILES; i++) {
-    if (files[i] == NULL)
-      return files[i] = fopen(path, mode);
+    if (files[i] == NULL) {
+      files[i] = fopen(path, mode);
+      /* Lumps are read with a seek each: a small buffer keeps that quick on every filesystem */
+      if (files[i] != NULL)
+        setvbuf(files[i], NULL, _IOFBF, 4096);
+      return files[i];
+    }
   }
   return NULL;
 }
@@ -475,26 +478,15 @@ void I_SetMusicVolume(int volume) {
 /* ── Start ──────────────────────────────────────────────────────────────────────────────────────────────── */
 bool doom_engine_run(const struct doom_host *new_host, struct doom_result *result) {
   memset(result, 0, sizeof(*result));
-  if (running) {
+  const size_t data_size = _doom_data_end - _doom_data_start;
+  char *const initial_values = new_host->alloc(data_size);
+  if (initial_values == NULL) {
     result->error = true;
-    snprintf(result->message, sizeof(result->message), "Already running");
+    snprintf(result->message, sizeof(result->message), "No memory to start");
     return false;
   }
-  running = true;
-  const size_t data_size = doom_data_end - doom_data_start;
-  if (initial_values == NULL) {
-    initial_values = new_host->alloc(data_size);
-    if (initial_values == NULL) {
-      running = false;
-      result->error = true;
-      snprintf(result->message, sizeof(result->message), "No memory for the initial values");
-      return false;
-    }
-    memcpy(initial_values, doom_data_start, data_size);
-  } else {
-    memcpy(doom_data_start, initial_values, data_size);
-  }
-  memset(doom_bss_start, 0, doom_bss_end - doom_bss_start);
+  memcpy(initial_values, _doom_data_start, data_size);
+  memset(_doom_bss_start, 0, _doom_bss_end - _doom_bss_start);
   host = *new_host;
 
   static const char *arguments[8];
@@ -532,6 +524,9 @@ bool doom_engine_run(const struct doom_host *new_host, struct doom_result *resul
   memcpy(result->message, error_text, sizeof(error_text));
   result->peak_memory = memory_peak;
   result->frames = frame_count;
-  running = false;
-  return !has_error;
+  /* Last: this also clears the variables of this file */
+  memcpy(_doom_data_start, initial_values, data_size);
+  memset(_doom_bss_start, 0, _doom_bss_end - _doom_bss_start);
+  new_host->release(initial_values);
+  return !result->error;
 }

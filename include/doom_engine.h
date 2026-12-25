@@ -56,7 +56,7 @@ struct doom_result {
   uint32_t frames;
 };
 
-/* Needs about 32 KB of stack. Returns false with a message after an error. */
+/* One run at a time. Needs about 32 KB of stack. Returns false with a message after an error. */
 bool doom_engine_run(const struct doom_host *host, struct doom_result *result);
 
 /* Mixes the next stereo samples of effects and music */
