@@ -1727,6 +1727,11 @@ bool M_Responder(event_t* ev)
   if (messageToPrint)
   {
     lprintf(LO_INFO, "M_Responder: message needs input %d\n", messageNeedsInput);
+    // The questions say "press Y or N"
+    if (messageNeedsInput && ch == 'y')
+      ch = key_enter;
+    if (messageNeedsInput && ch == 'n')
+      ch = key_escape;
     if (messageNeedsInput && !(ch == ' ' || ch == key_enter || ch == key_backspace || ch == key_escape))
       return false;
     menuactive = messageLastMenuActive;

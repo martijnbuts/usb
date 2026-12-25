@@ -47,6 +47,7 @@ boolean M_WriteFile (char const* name,void* source,int length);
 int M_ReadFile (char const* name,byte** buffer);
 
 void M_LoadDefaults (void);
+extern bool configuration_loaded;
 void M_SaveDefaults (void);
 
 struct default_s *M_LookupDefault(const char *name);     /* killough 11/98 */

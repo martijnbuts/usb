@@ -40,6 +40,7 @@ void I_EndDisplay(void);
 int I_GetTimeMS(void);  // Clock time
 int I_GetTime(void);    // Tics
 void I_uSleep(unsigned long usecs);
+void I_SleepToNextTic(void);
 
 const char *I_DoomExeDir(void); // killough 2/16/98: path to executable's dir
 const char* I_SigString(char* buf, size_t sz, int signum);

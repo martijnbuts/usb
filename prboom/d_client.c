@@ -463,7 +463,7 @@ void TryRunTics (void)
           I_WaitForPacket(ms_to_next_tick);
         else
 #endif
-          // I_uSleep(ms_to_next_tick*1000);
+          I_SleepToNextTic();
       }
       if (I_GetTime() - entertime > 10) {
 #ifdef HAVE_NET

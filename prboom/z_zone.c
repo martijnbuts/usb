@@ -202,7 +202,7 @@ void *(Z_Malloc)(size_t size, int tag, void **user DA(const char *file, int line
 
   size = (size+CHUNK_SIZE-1) & ~(CHUNK_SIZE-1);  // round to chunk size
 
-  while (!(block = (malloc)(size + HEADER_SIZE))) {
+  while (!(block = doom_malloc(size + HEADER_SIZE))) {
     if (!blockbytag[PU_CACHE])
       I_Error ("Z_Malloc: Failure trying to allocate %lu bytes"
 #ifdef INSTRUMENTED
@@ -304,7 +304,7 @@ void (Z_Free)(void *p DA(const char *file, int line))
   memset(block, gametic & 0xff, block->size + HEADER_SIZE);
 #endif
 
-  (free)(block);
+  doom_free(block);
 
 #ifdef INSTRUMENTED
       Z_DrawStats();           // print memory allocation stats

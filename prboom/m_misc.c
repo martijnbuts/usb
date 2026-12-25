@@ -226,7 +226,7 @@ static default_t defaults[] =
    def_bool,ss_stat}, // disables doubled card and skull key display on status bar
   {"show_messages",{&showMessages},{1},0,1,
    def_bool,ss_none}, // enables message display
-  {"autorun",{&autorun},{0},0,1,  // killough 3/6/98: preserve autorun across games
+  {"autorun",{&autorun},{1},0,1,  // killough 3/6/98: preserve autorun across games
    def_bool,ss_none},
 
   {"Compatibility settings",{NULL},{0},UL,UL,def_none,ss_none},
@@ -312,13 +312,11 @@ static default_t defaults[] =
   {"patch_edges",{(int*)&drawvars.patch_edges},{RDRAW_MASKEDCOLUMNEDGE_SQUARE},
    RDRAW_MASKEDCOLUMNEDGE_SQUARE, RDRAW_MASKEDCOLUMNEDGE_SLOPED, def_int,ss_none},
 
-#if 0
   {"Mouse settings",{NULL},{0},UL,UL,def_none,ss_none},
-  {"use_mouse",{&usemouse},{1},0,1,
-   def_bool,ss_none}, // enables use of mouse with DOOM
   //jff 4/3/98 allow unlimited sensitivity
   {"mouse_sensitivity_horiz",{&mouseSensitivity_horiz},{10},0,UL,
    def_int,ss_none}, /* adjust horizontal (x) mouse sensitivity killough/mead */
+#if 0
   //jff 4/3/98 allow unlimited sensitivity
   {"mouse_sensitivity_vert",{&mouseSensitivity_vert},{10},0,UL,
    def_int,ss_none}, /* adjust vertical (y) mouse sensitivity killough/mead */
@@ -634,6 +632,7 @@ static default_t defaults[] =
 
 static const int numdefaults = sizeof(defaults)/sizeof(defaults[0]);
 static const char* configfile;
+bool configuration_loaded;
 
 //
 // M_SaveDefaults
@@ -708,6 +707,7 @@ void M_LoadDefaults(void)
       *defaults[i].location.pi = defaults[i].defaultvalue.i;
   }
 
+  configuration_loaded = true;
   // read the file in, overriding any set defaults
   FILE* f = fopen(configfile, "r");
   if (!f)

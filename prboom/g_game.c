@@ -223,12 +223,10 @@ fixed_t angleturn[3]   = {640, 1280, 320};  // + slow turn
 static byte gamekeydown[NUMKEYS];
 static int  turnheld;       // for accelerative turning
 
-// static boolean mousearray[4];
-// static boolean *mousebuttons = &mousearray[1];    // allow [-1]
-
-// mouse values are used once
-// static int   mousex;
-// static int   mousey;
+// Mouse: left fires, right uses, the wheel changes weapon. Values are used once.
+static int   mousebuttons;
+static int   mousex;
+static int   mousewheel;
 // static int   dclicktime;
 // static int   dclickstate;
 // static int   dclicks;
@@ -279,6 +277,29 @@ static inline signed short fudgea(signed short b)
   return b;
 }
 
+
+// The next weapon that is owned and has ammo, in the order of the number keys
+static int G_NextWeapon(int step)
+{
+  static const byte order[] = {wp_fist, wp_chainsaw, wp_pistol, wp_shotgun, wp_supershotgun,
+                               wp_chaingun, wp_missile, wp_plasma, wp_bfg};
+  const int count = sizeof(order);
+  const player_t *player = &players[consoleplayer];
+  int current = player->pendingweapon != wp_nochange ? player->pendingweapon : player->readyweapon;
+  int index = 0;
+  while (index < count - 1 && order[index] != current)
+    index++;
+  for (int i = 1; i < count; i++)
+    {
+      int weapon = order[(index + step * i + count * count) % count];
+      ammotype_t ammo = weaponinfo[weapon].ammo;
+      if (!player->weaponowned[weapon] || (weapon == wp_supershotgun && gamemode != commercial))
+        continue;
+      if (ammo == am_noammo || player->ammo[ammo] > 0)
+        return weapon;
+    }
+  return wp_nochange;
+}
 
 void G_BuildTiccmd(ticcmd_t* cmd)
 {
@@ -344,26 +365,27 @@ void G_BuildTiccmd(ticcmd_t* cmd)
         cmd->angleturn += angleturn[tspeed];
     }
 
-  if (gamekeydown[key_up])
+  // W, A, S, D and E work next to the keys of the settings
+  if (gamekeydown[key_up] || gamekeydown['w'])
     forward += forwardmove[speed];
-  if (gamekeydown[key_down])
+  if (gamekeydown[key_down] || gamekeydown['s'])
     forward -= forwardmove[speed];
   if (joyymove < 0)
     forward += forwardmove[speed];
   if (joyymove > 0)
     forward -= forwardmove[speed];
-  if (gamekeydown[key_straferight])
+  if (gamekeydown[key_straferight] || gamekeydown['d'])
     side += sidemove[speed];
-  if (gamekeydown[key_strafeleft])
+  if (gamekeydown[key_strafeleft] || gamekeydown['a'])
     side -= sidemove[speed];
 
     // buttons
   cmd->chatchar = HU_dequeueChatChar();
 
-  if (gamekeydown[key_fire] || joybuttons[joybfire])
+  if (gamekeydown[key_fire] || joybuttons[joybfire] || (mousebuttons & 1))
     cmd->buttons |= BT_ATTACK;
 
-  if (gamekeydown[key_use] || joybuttons[joybuse])
+  if (gamekeydown[key_use] || gamekeydown['e'] || joybuttons[joybuse] || (mousebuttons & 2))
     {
       cmd->buttons |= BT_USE;
       // clear double clicks if hit use button
@@ -441,6 +463,10 @@ void G_BuildTiccmd(ticcmd_t* cmd)
       // killough 2/8/98, 3/22/98 -- end of weapon selection changes
     }
 
+  if (mousewheel != 0 && newweapon == wp_nochange)
+    newweapon = G_NextWeapon(mousewheel > 0 ? 1 : -1);
+  mousewheel = 0;
+
   if (newweapon != wp_nochange)
     {
       cmd->buttons |= BT_CHANGE;
@@ -448,7 +474,8 @@ void G_BuildTiccmd(ticcmd_t* cmd)
     }
 
   // mouse
-
+  cmd->angleturn -= mousex * 0x8;
+  mousex = 0;
 
   if (forward > MAXPLMOVE)
     forward = MAXPLMOVE;
@@ -563,7 +590,7 @@ static void G_DoLoadLevel (void)
   // clear cmd building stuff
   memset (gamekeydown, 0, sizeof(gamekeydown));
   joyxmove = joyymove = 0;
-  // mousex = mousey = 0;
+  mousex = mousewheel = mousebuttons = 0;
   special_event = 0; paused = false;
 //  memset (mousebuttons, 0, sizeof(mousebuttons));
 //  memset (joybuttons, 0, sizeof(joybuttons));
@@ -659,11 +686,9 @@ boolean G_Responder (event_t* ev)
       if (ev->data1 <NUMKEYS)
         gamekeydown[ev->data1] = false;
       return false;   // always let key up events filter down
-#if 0
     case ev_mouse:
-      mousebuttons[0] = ev->data1 & 1;
-      mousebuttons[1] = ev->data1 & 2;
-      mousebuttons[2] = ev->data1 & 4;
+      mousebuttons = ev->data1;
+      mousewheel += ev->data3;
       /*
        * bmead@surfree.com
        * Modified by Barry Mead after adding vastly more resolution
@@ -672,9 +697,7 @@ boolean G_Responder (event_t* ev)
        * sensitivity resolution especially for lsdoom users.
        */
       mousex += (ev->data2*(mouseSensitivity_horiz))/10;  /* killough */
-      mousey += (ev->data3*(mouseSensitivity_vert))/10;  /*Mead rm *4 */
       return true;    // eat events
-#endif
     case ev_joystick:
       joybuttons[0] = ev->data1 & 1;
       joybuttons[1] = ev->data1 & 2;

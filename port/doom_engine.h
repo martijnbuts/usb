@@ -1,0 +1,67 @@
+/*
+ * Runs PrBoom as a library: one call that plays until the player quits or stop is set, and then leaves no
+ * memory, file or variable behind, so it can be started again. This program is free software under the
+ * GNU GPL, version 2 or later, like PrBoom itself.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define DOOM_WIDTH 320
+#define DOOM_HEIGHT 200
+#define DOOM_SAMPLE_RATE 22050
+
+enum doom_event_type { DOOM_EVENT_KEY_DOWN, DOOM_EVENT_KEY_UP, DOOM_EVENT_MOUSE };
+
+struct doom_event {
+  uint8_t type;
+  uint8_t key;     /* a HID keyboard usage (page 7) */
+  uint8_t buttons; /* mouse: bit 0 left, bit 1 right, bit 2 middle */
+  int8_t wheel;
+  int16_t dx; /* counts to the right */
+};
+
+/* All functions are called from the thread of doom_engine_run(), except audio_fill() which is yours to call */
+struct doom_host {
+  void *context;
+  const char *wad;            /* full path of the IWAD */
+  const char *save_directory; /* must exist; also holds prboom.cfg */
+  size_t memory_limit;        /* bytes; the engine drops cached graphics to stay below it */
+  volatile bool *stop;        /* set from any thread to end the game */
+  void *(*alloc)(size_t size);
+  void (*release)(void *memory);
+  int64_t (*time_us)(void);
+  void (*sleep_ms)(uint32_t ms);
+  void (*log)(void *context, const char *line);
+  /* 320x200 palette indexes and 256 RGB565 colours, valid during the call */
+  void (*frame)(void *context, const uint8_t *pixels, const uint16_t *palette);
+  bool (*poll_event)(void *context, struct doom_event *event);
+  /* The sound is ready: doom_engine_audio() may be called from another thread until audio_stop returns.
+     Both may be NULL for no sound. audio_stop must wait until no call is running. */
+  void (*audio_start)(void *context);
+  void (*audio_stop)(void *context);
+};
+
+struct doom_result {
+  bool error;
+  char message[160];
+  size_t peak_memory;
+  unsigned leaked_blocks; /* given back by the clean-up, for information */
+  uint32_t frames;
+};
+
+/* Needs about 32 KB of stack. Returns false with a message after an error. */
+bool doom_engine_run(const struct doom_host *host, struct doom_result *result);
+
+/* Mixes the next stereo samples of effects and music */
+void doom_engine_audio(int16_t *samples, size_t frames);
+
+#ifdef __cplusplus
+}
+#endif
