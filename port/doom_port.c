@@ -497,7 +497,7 @@ bool doom_engine_run(const struct doom_host *new_host, struct doom_result *resul
   arguments[count++] = "-save";
   arguments[count++] = host.save_directory;
   myargc = count;
-  myargv = (char **) arguments;
+  myargv = arguments;
   SCREENWIDTH = DOOM_WIDTH;
   SCREENHEIGHT = DOOM_HEIGHT;
 
