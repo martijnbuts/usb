@@ -7,6 +7,9 @@
 /* The picture may still be read by the host after I_FinishUpdateAsync(): wait before writing to it */
 void I_FinishUpdateAsync(void);
 void I_WaitFrame(void);
+/* Instead of waiting: go on in another picture, when everything above first_row is going to be drawn again. The rows
+   from first_row are copied. */
+void I_NextFrame(int first_row);
 
 int I_HasTwoCores(void);
 /* The 3D view starts here, for doom_engine_times() */

@@ -286,6 +286,23 @@ void I_WaitFrame(void) {
   view_start += host.time_us() - start;
 }
 
+/* The host is done with the picture before the last one, because it takes one picture at a time */
+static unsigned char *other_picture;
+
+void I_NextFrame(int first_row) {
+  if (!frame_pending)
+    return;
+  if (other_picture == NULL) {
+    I_WaitFrame();
+    return;
+  }
+  frame_pending = false;
+  unsigned char *const last = screens[0].data;
+  screens[0].data = other_picture;
+  other_picture = last;
+  memcpy(screens[0].data + first_row * SCREENWIDTH, last + first_row * SCREENWIDTH, (SCREENHEIGHT - first_row) * SCREENWIDTH);
+}
+
 int I_HasTwoCores(void) { return host.run_on_both != NULL; }
 
 
@@ -379,6 +396,8 @@ void I_InitGraphics(void) {
   if (screens[0].data == NULL)
     doom_panic("No memory for the picture");
   memset(screens[0].data, 0, SCREENWIDTH * SCREENHEIGHT);
+  if (I_HasTwoCores() && host.wait_frame != NULL)
+    other_picture = doom_malloc(SCREENWIDTH * SCREENHEIGHT);
   screens[0].not_on_heap = true;
   screens[4].width = SCREENWIDTH;
   screens[4].height = ST_SCALED_HEIGHT + 1;

@@ -12,7 +12,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#define STRIPS 8
+#define STRIPS 16
 #define COMMANDS 8192
 #define NONE 0xffff
 
@@ -175,7 +175,12 @@ static void clear(void) {
 void R_QueueFlush(void) {
   if (r_queue_count == 0)
     return;
-  I_WaitFrame();
+  if (!drawn_before && viewwidth == SCREENWIDTH && viewwindowy == 0) {
+    I_NextFrame(viewheight);
+    drawvars.byte_topleft = screens[0].data;
+  } else {
+    I_WaitFrame();
+  }
   atomic_store(&next_strip, 0);
   atomic_store(&next_memory, 0);
   I_RunOnBothCores(draw_strips);

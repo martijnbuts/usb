@@ -49,7 +49,8 @@ struct doom_host {
   int width;
   int height;
   /* width x height palette indexes and 256 RGB565 colours, valid during the call. With wait_frame the pixels stay
-     valid until that is called, so the host can go on with them while the engine prepares the next picture. */
+     valid until that is called or until the next call of frame has returned, so the host can go on with them while the
+     engine makes the next picture. */
   void (*frame)(void *context, const uint8_t *pixels, const uint16_t *palette);
   void (*wait_frame)(void *context); /* returns when the pixels are no longer read; may be NULL */
   /* Calls work(argument) on two cores at the same time and returns when both are done. NULL to draw with one core. */
