@@ -15,6 +15,8 @@ extern "C" {
 
 #define DOOM_WIDTH 320
 #define DOOM_HEIGHT 200
+#define DOOM_MAX_WIDTH 640
+#define DOOM_MAX_HEIGHT 400
 #define DOOM_SAMPLE_RATE 22050
 
 enum doom_event_type { DOOM_EVENT_KEY_DOWN, DOOM_EVENT_KEY_UP, DOOM_EVENT_MOUSE };
@@ -38,12 +40,15 @@ struct doom_host {
   volatile bool *stop;        /* set from any thread to end the game */
   void *(*alloc)(size_t size);
   void (*release)(void *memory);
-  void *(*alloc_fast)(size_t size); /* about 73 KB of the fastest memory, given back with release; may be NULL or return NULL */
+  void *(*alloc_fast)(size_t size); /* the picture and 9 KB of the fastest memory, given back with release; may be NULL or return NULL */
   bool smooth; /* up to 60 pictures a second, moving between the 35 steps of the game */
   int64_t (*time_us)(void);
   void (*sleep_ms)(uint32_t ms);
   void (*log)(void *context, const char *line);
-  /* 320x200 palette indexes and 256 RGB565 colours, valid during the call */
+  /* The size of the picture, at least DOOM_WIDTH x DOOM_HEIGHT and at most the maximum; 0 for DOOM_WIDTH x DOOM_HEIGHT */
+  int width;
+  int height;
+  /* width x height palette indexes and 256 RGB565 colours, valid during the call */
   void (*frame)(void *context, const uint8_t *pixels, const uint16_t *palette);
   bool (*poll_event)(void *context, struct doom_event *event);
   /* The sound is ready: doom_engine_audio() may be called from another thread until audio_stop returns.

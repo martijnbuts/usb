@@ -607,8 +607,8 @@ bool doom_engine_run(const struct doom_host *new_host, struct doom_result *resul
   arguments[count++] = host.save_directory;
   myargc = count;
   myargv = arguments;
-  SCREENWIDTH = DOOM_WIDTH;
-  SCREENHEIGHT = DOOM_HEIGHT;
+  SCREENWIDTH = host.width >= DOOM_WIDTH && host.width <= DOOM_MAX_WIDTH ? host.width : DOOM_WIDTH;
+  SCREENHEIGHT = host.height >= DOOM_HEIGHT && host.height <= DOOM_MAX_HEIGHT ? host.height : DOOM_HEIGHT;
 
   if (setjmp(leave) == 0) {
     Z_Init();
