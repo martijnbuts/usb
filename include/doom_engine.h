@@ -16,7 +16,7 @@ extern "C" {
 #define DOOM_WIDTH 320
 #define DOOM_HEIGHT 200
 #define DOOM_MAX_WIDTH 640
-#define DOOM_MAX_HEIGHT 400
+#define DOOM_MAX_HEIGHT 480
 #define DOOM_SAMPLE_RATE 22050
 
 enum doom_event_type { DOOM_EVENT_KEY_DOWN, DOOM_EVENT_KEY_UP, DOOM_EVENT_MOUSE };
@@ -40,7 +40,7 @@ struct doom_host {
   volatile bool *stop;        /* set from any thread to end the game */
   void *(*alloc)(size_t size);
   void (*release)(void *memory);
-  void *(*alloc_fast)(size_t size); /* the picture and 9 KB of the fastest memory, given back with release; may be NULL or return NULL */
+  void *(*alloc_fast)(size_t size); /* fast memory for the parts that are used most, given back with release; may be NULL or return NULL */
   bool smooth; /* up to 60 pictures a second, moving between the 35 steps of the game */
   int64_t (*time_us)(void);
   void (*sleep_ms)(uint32_t ms);
@@ -48,8 +48,12 @@ struct doom_host {
   /* The size of the picture, at least DOOM_WIDTH x DOOM_HEIGHT and at most the maximum; 0 for DOOM_WIDTH x DOOM_HEIGHT */
   int width;
   int height;
-  /* width x height palette indexes and 256 RGB565 colours, valid during the call */
+  /* width x height palette indexes and 256 RGB565 colours, valid during the call. With wait_frame the pixels stay
+     valid until that is called, so the host can go on with them while the engine prepares the next picture. */
   void (*frame)(void *context, const uint8_t *pixels, const uint16_t *palette);
+  void (*wait_frame)(void *context); /* returns when the pixels are no longer read; may be NULL */
+  /* Calls work(argument) on two cores at the same time and returns when both are done. NULL to draw with one core. */
+  void (*run_on_both)(void *context, void (*work)(void *argument), void *argument);
   bool (*poll_event)(void *context, struct doom_event *event);
   /* The sound is ready: doom_engine_audio() may be called from another thread until audio_stop returns.
      Both may be NULL for no sound. audio_stop must wait until no call is running. */
@@ -71,6 +75,9 @@ struct doom_result {
 
 /* One run at a time. Needs about 32 KB of stack. Returns false with a message after an error. */
 bool doom_engine_run(const struct doom_host *host, struct doom_result *result);
+
+/* Microseconds spent on writing down and on drawing the 3D view since the last call; from any thread */
+void doom_engine_times(uint32_t *prepare, uint32_t *draw);
 
 /* Mixes the next stereo samples of effects and music */
 void doom_engine_audio(int16_t *samples, size_t frames);

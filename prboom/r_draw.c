@@ -40,6 +40,8 @@
 #include "w_wad.h"
 #include "r_main.h"
 #include "r_draw.h"
+#include "r_queue.h"
+#include "doom_port.h"
 #include "r_filter.h"
 #include "v_video.h"
 #include "st_stuff.h"
@@ -683,6 +685,8 @@ static R_DrawColumn_f drawcolumnfuncs[VID_MODEMAX][RDRAW_FILTER_MAXFILTERS][RDRA
 R_DrawColumn_f R_GetDrawColumnFunc(enum column_pipeline_e type,
                                    enum draw_filter_type_e filter,
                                    enum draw_filter_type_e filterz) {
+  if (r_queue_active)
+    return R_QueueColumnFunc(type);
   R_DrawColumn_f result = drawcolumnfuncs[V_GetMode()][filterz][filter][type];
   if (result == NULL)
     I_Error("R_GetDrawColumnFunc: undefined function (%d, %d, %d)",
@@ -996,6 +1000,10 @@ R_DrawSpan_f R_GetDrawSpanFunc(enum draw_filter_type_e filter,
 }
 
 void R_DrawSpan(draw_span_vars_t *dsvars) {
+  if (r_queue_active) {
+    R_QueueSpan(dsvars);
+    return;
+  }
   R_GetDrawSpanFunc(drawvars.filterfloor, drawvars.filterz)(dsvars);
 }
 
@@ -1087,6 +1095,7 @@ void R_FillBackScreen (void)
 
 void R_VideoErase(int x, int y, int count)
 {
+  I_WaitFrame();
   memcpy(screens[0].data+y*screens[0].byte_pitch+x*V_GetPixelDepth(),
           screens[1].data+y*screens[1].byte_pitch+x*V_GetPixelDepth(),
           count*V_GetPixelDepth());   // LFB copy.

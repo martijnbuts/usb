@@ -41,6 +41,8 @@
 #include "d_net.h"
 #include "w_wad.h"
 #include "r_main.h"
+#include "r_queue.h"
+#include "doom_port.h"
 #include "r_things.h"
 #include "r_plane.h"
 #include "r_bsp.h"
@@ -569,7 +571,8 @@ void R_RenderPlayerView (player_t* player)
 
   rendered_segs = rendered_visplanes = 0;
   if (autodetect_hom)
-  { // killough 2/10/98: add flashing red HOM indicators
+  {
+    I_WaitFrame(); // killough 2/10/98: add flashing red HOM indicators
     unsigned char color=(gametic % 20) < 9 ? 0xb0 : 0;
     V_FillRect(0, viewwindowx, viewwindowy, viewwidth, viewheight, color);
     R_DrawViewBorder();
@@ -579,6 +582,9 @@ void R_RenderPlayerView (player_t* player)
 #ifdef HAVE_NET
   NetUpdate ();
 #endif
+
+  I_ViewStart();
+  R_QueueBegin();
 
   // The head node is the last node output.
   R_RenderBSPNode (numnodes-1);
@@ -598,6 +604,7 @@ void R_RenderPlayerView (player_t* player)
 
   R_DrawMasked ();
   R_ResetColumnBuffer();
+  R_QueueEnd();
 
   // Check for new console commands.
 #ifdef HAVE_NET

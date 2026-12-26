@@ -47,6 +47,7 @@
 #include "doomdef.h"
 #include "doomtype.h"
 #include "doomstat.h"
+#include "doom_port.h"
 #include "d_net.h"
 #include "dstrings.h"
 #include "sounds.h"
@@ -224,6 +225,11 @@ void D_Display (void)
   if (!I_StartDisplay())
     return;
 
+  // The host may still read the last picture. An ordinary 3D view waits when it is going to draw, others wait here.
+  if (wipe || gamestate != GS_LEVEL || oldgamestate != GS_LEVEL || setsizeneeded || (automapmode & am_active) || inhelpscreens ||
+      !I_HasTwoCores() || gametic == basetic)
+    I_WaitFrame();
+
   // save the current screen if about to wipe
   if (wipe)
     wipe_StartScreen();
@@ -282,6 +288,7 @@ void D_Display (void)
     // Now do the drawing
     if (viewactive)
       R_RenderPlayerView (&players[displayplayer]);
+    I_WaitFrame();
     if (automapmode & am_active)
       AM_Drawer();
     ST_Drawer((viewheight != SCREENHEIGHT) || ((automapmode & am_active) && !(automapmode & am_overlay)), redrawborderstuff);
@@ -309,7 +316,7 @@ void D_Display (void)
 
   // normal update
   if (!wipe)
-    I_FinishUpdate ();              // page flip or blit buffer
+    I_FinishUpdateAsync ();         // page flip or blit buffer
   else {
     // wipe update
     wipe_EndScreen();

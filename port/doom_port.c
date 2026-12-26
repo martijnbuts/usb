@@ -2,6 +2,7 @@
  * PrBoom platform layer: memory, files, time, picture, input and sound, all through struct doom_host.
  * GNU GPL, version 2 or later. The sound mixer is based on prboom-go (retro-go, ESP32_P4_Launcher).
  */
+#include "doom_port.h"
 #include "doom_engine.h"
 #include "rg_system.h"
 
@@ -259,7 +260,9 @@ void I_Init(void) {
 /* ── Picture ────────────────────────────────────────────────────────────────────────────────────────────── */
 static uint16_t palette[256];
 static uint32_t frame_count;
-static void *fast_picture;
+static bool frame_pending;
+#define MAX_FAST 8
+static void *fast_blocks[MAX_FAST];
 #define SMOOTH_FRAME_US 16667
 static uint8_t *fast_colormap;
 int current_palette;
@@ -271,9 +274,71 @@ bool I_StartDisplay(void) { return true; }
 void I_UpdateVideoMode(void) {}
 void I_ShutdownGraphics(void) {}
 
-void I_FinishUpdate(void) {
+void I_WaitFrame(void) {
+  if (frame_pending)
+    host.wait_frame(host.context);
+  frame_pending = false;
+}
+
+int I_HasTwoCores(void) { return host.run_on_both != NULL; }
+
+static uint32_t prepare_us, draw_us;
+static int64_t view_start;
+
+void I_ViewStart(void) { view_start = host.time_us(); }
+
+void I_RunOnBothCores(void (*work)(void *)) {
+  const int64_t start = host.time_us();
+  prepare_us += start - view_start;
+  host.run_on_both(host.context, work, NULL);
+  view_start = host.time_us();
+  draw_us += view_start - start;
+}
+
+void doom_engine_times(uint32_t *prepare, uint32_t *draw) {
+  *prepare = prepare_us;
+  *draw = draw_us;
+  prepare_us = draw_us = 0;
+}
+
+void *I_AllocFast(size_t size) {
+  void **place = fast_blocks;
+  while (*place != NULL)
+    if (++place == fast_blocks + MAX_FAST)
+      return NULL;
+  void *memory = host.alloc_fast != NULL ? host.alloc_fast(size) : NULL;
+  return *place = memory != NULL ? memory : host.alloc(size);
+}
+
+void I_FreeFast(void *memory) {
+  if (memory == NULL)
+    return;
+  for (int i = 0; i < MAX_FAST; i++)
+    if (fast_blocks[i] == memory)
+      fast_blocks[i] = NULL;
+  host.release(memory);
+}
+
+static void finish_update(void) {
   frame_count++;
   host.frame(host.context, screens[0].data, palette);
+  frame_pending = host.wait_frame != NULL;
+}
+
+static void next_picture(void);
+
+void I_FinishUpdate(void) {
+  finish_update();
+  I_WaitFrame();
+  next_picture();
+}
+
+void I_FinishUpdateAsync(void) {
+  finish_update();
+  next_picture();
+}
+
+static void next_picture(void) {
   if (!movement_smooth)
     return;
   /* Pictures between the tics: at most one for each refresh of the display, and always leave some time to others */
@@ -305,14 +370,11 @@ void I_InitGraphics(void) {
     screens[i].height = SCREENHEIGHT;
     screens[i].byte_pitch = SCREENWIDTH;
   }
-  if (host.alloc_fast != NULL)
-    screens[0].data = fast_picture = host.alloc_fast(SCREENWIDTH * SCREENHEIGHT);
-  if (screens[0].data != NULL)
-    memset(screens[0].data, 0, SCREENWIDTH * SCREENHEIGHT);
-  else
-    screens[0].data = doom_calloc(SCREENWIDTH, SCREENHEIGHT);
+  /* With two cores the view is drawn in strips that have their own fast memory */
+  screens[0].data = I_HasTwoCores() ? doom_malloc(SCREENWIDTH * SCREENHEIGHT) : I_AllocFast(SCREENWIDTH * SCREENHEIGHT);
   if (screens[0].data == NULL)
     doom_panic("No memory for the picture");
+  memset(screens[0].data, 0, SCREENWIDTH * SCREENHEIGHT);
   screens[0].not_on_heap = true;
   screens[4].width = SCREENWIDTH;
   screens[4].height = ST_SCALED_HEIGHT + 1;
@@ -629,8 +691,9 @@ bool doom_engine_run(const struct doom_host *new_host, struct doom_result *resul
     blocks = next;
     result->leaked_blocks++;
   }
-  if (fast_picture != NULL)
-    host.release(fast_picture);
+  for (int i = 0; i < MAX_FAST; i++)
+    if (fast_blocks[i] != NULL)
+      host.release(fast_blocks[i]);
   if (fast_colormap != NULL)
     host.release(fast_colormap);
   result->error = has_error;

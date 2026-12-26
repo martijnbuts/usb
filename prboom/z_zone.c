@@ -52,6 +52,8 @@
 #include "doomstat.h"
 #include "lprintf.h"
 #include "z_zone.h"
+extern int r_queue_count;
+void R_QueueFlush(void);
 
 #define CHUNK_SIZE 4        // Minimum chunk size at which blocks are allocated
 #define ZONEID  0x931d4a11  // signature for block header
@@ -272,6 +274,10 @@ void (Z_Free)(void *p DA(const char *file, int line))
 
   if (!p)
     return;
+
+  // Columns that still have to be drawn may point into this block
+  if (r_queue_count)
+    R_QueueFlush();
 
   if (block->zoneid != ZONEID)
     I_Error("Z_Free: freed a pointer without ZONEID"

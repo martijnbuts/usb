@@ -77,7 +77,7 @@ typedef enum {
 
 // proff 08/17/98: Changed for high-res
 #define MAX_SCREENWIDTH  640
-#define MAX_SCREENHEIGHT 400
+#define MAX_SCREENHEIGHT 480
 
 // SCREENWIDTH and SCREENHEIGHT define the visible size
 // #define SCREENWIDTH 320
