@@ -19,6 +19,9 @@ extern "C" {
 #define DOOM_MAX_HEIGHT 480
 #define DOOM_SAMPLE_RATE 22050
 
+/* Bytes from one row of the picture to the next. A power of two would put a whole column in the same place of the cache. */
+static inline int doom_engine_pitch(int width) { return width % 256 == 0 ? width + 64 : width; }
+
 enum doom_event_type { DOOM_EVENT_KEY_DOWN, DOOM_EVENT_KEY_UP, DOOM_EVENT_MOUSE };
 
 struct doom_event {
@@ -48,7 +51,7 @@ struct doom_host {
   /* The size of the picture, at least DOOM_WIDTH x DOOM_HEIGHT and at most the maximum; 0 for DOOM_WIDTH x DOOM_HEIGHT */
   int width;
   int height;
-  /* width x height palette indexes and 256 RGB565 colours, valid during the call. With wait_frame the pixels stay
+  /* height rows of width palette indexes, doom_engine_pitch(width) apart, and 256 RGB565 colours, valid during the call. With wait_frame the pixels stay
      valid until that is called or until the next call of frame has returned, so the host can go on with them while the
      engine makes the next picture. */
   void (*frame)(void *context, const uint8_t *pixels, const uint16_t *palette);

@@ -300,7 +300,8 @@ void I_NextFrame(int first_row) {
   unsigned char *const last = screens[0].data;
   screens[0].data = other_picture;
   other_picture = last;
-  memcpy(screens[0].data + first_row * SCREENWIDTH, last + first_row * SCREENWIDTH, (SCREENHEIGHT - first_row) * SCREENWIDTH);
+  const int pitch = screens[0].byte_pitch;
+  memcpy(screens[0].data + first_row * pitch, last + first_row * pitch, (SCREENHEIGHT - first_row) * pitch);
 }
 
 int I_Strips(void) { return host.strips > 0 ? host.strips : 10; }
@@ -391,19 +392,20 @@ void I_InitGraphics(void) {
   for (int i = 0; i < 3; i++) {
     screens[i].width = SCREENWIDTH;
     screens[i].height = SCREENHEIGHT;
-    screens[i].byte_pitch = SCREENWIDTH;
+    screens[i].byte_pitch = doom_engine_pitch(SCREENWIDTH);
   }
   /* With two cores the view is drawn in strips that have their own fast memory */
-  screens[0].data = I_HasTwoCores() ? doom_malloc(SCREENWIDTH * SCREENHEIGHT) : I_AllocFast(SCREENWIDTH * SCREENHEIGHT);
+  const size_t size = screens[0].byte_pitch * SCREENHEIGHT;
+  screens[0].data = I_HasTwoCores() ? doom_malloc(size) : I_AllocFast(size);
   if (screens[0].data == NULL)
     doom_panic("No memory for the picture");
-  memset(screens[0].data, 0, SCREENWIDTH * SCREENHEIGHT);
+  memset(screens[0].data, 0, size);
   if (I_HasTwoCores() && host.wait_frame != NULL)
-    other_picture = doom_malloc(SCREENWIDTH * SCREENHEIGHT);
+    other_picture = doom_malloc(size);
   screens[0].not_on_heap = true;
   screens[4].width = SCREENWIDTH;
   screens[4].height = ST_SCALED_HEIGHT + 1;
-  screens[4].byte_pitch = SCREENWIDTH;
+  screens[4].byte_pitch = doom_engine_pitch(SCREENWIDTH);
 }
 
 /* ── Input ──────────────────────────────────────────────────────────────────────────────────────────────── */
