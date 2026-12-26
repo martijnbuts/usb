@@ -31,7 +31,7 @@ import hashlib
 
 # Version of the espressif/usb component these anchors were taken from. The download URL
 # and the patches move together; bumping one without the other is a build failure.
-USB_COMPONENT_VERSION = "1.6.1"
+USB_COMPONENT_VERSION = "1.7.0"
 USB_COMPONENT_URL = (
     "https://components-file.espressif.com/components/espressif/usb/"
     f"{USB_COMPONENT_VERSION}/espressif__usb-v{USB_COMPONENT_VERSION}.zip"
@@ -1140,7 +1140,7 @@ _WAKE_PUBLIC_REPLACEMENT = """esp_err_t usb_host_client_unblock(usb_host_client_
 void usb_host_client_set_wake_task(TaskHandle_t task);
 """
 
-_WAKE_PRIVATE_ANCHOR = """static bool _unblock_client(client_t *client_obj, bool in_isr)
+_WAKE_PRIVATE_ANCHOR = """static bool USB_HOST_ISR_ATTR _unblock_client(client_t *client_obj, bool in_isr)
 {
     bool yield;
 
@@ -1166,7 +1166,7 @@ void usb_host_client_set_wake_task(TaskHandle_t task)
     s_client_wake_task = task;
 }
 
-static bool _unblock_client(client_t *client_obj, bool in_isr)
+static bool USB_HOST_ISR_ATTR _unblock_client(client_t *client_obj, bool in_isr)
 {
     bool yield;
 
