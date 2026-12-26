@@ -457,7 +457,8 @@ void TryRunTics (void)
     runtics = maketic - gametic;
 #endif
     if (!runtics) {
-      if (!movement_smooth) {
+      /* Nothing to draw in between: sleep. Otherwise the picture itself waits, see I_FinishUpdate() */
+      if (!movement_smooth || gamestate != wipegamestate) {
 #ifdef HAVE_NET
         if (server)
           I_WaitForPacket(ms_to_next_tick);
@@ -497,11 +498,6 @@ void TryRunTics (void)
     if (advancedemo)
       D_DoAdvanceDemo ();
     M_Ticker ();
-    if (movement_smooth) {
-      tic_vars.start = I_GetTimeMS();
-      tic_vars.next = (unsigned int)((tic_vars.start * tic_vars.msec + 1.0f) / tic_vars.msec);
-      tic_vars.step = tic_vars.next - tic_vars.start;
-    }
     G_Ticker ();
     gametic++;
 #ifdef HAVE_NET

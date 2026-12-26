@@ -38,6 +38,8 @@ struct doom_host {
   volatile bool *stop;        /* set from any thread to end the game */
   void *(*alloc)(size_t size);
   void (*release)(void *memory);
+  void *(*alloc_fast)(size_t size); /* about 73 KB of the fastest memory, given back with release; may be NULL or return NULL */
+  bool smooth; /* up to 60 pictures a second, moving between the 35 steps of the game */
   int64_t (*time_us)(void);
   void (*sleep_ms)(uint32_t ms);
   void (*log)(void *context, const char *line);

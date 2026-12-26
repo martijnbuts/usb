@@ -715,6 +715,7 @@ static void D_DoomMainSetup(void)
 
   lprintf(LO_INFO, "M_LoadDefaults: Load system defaults.\n");
   M_LoadDefaults(); // load before initing other systems
+  movement_smooth = I_SmoothPicture();
 
   // The host has it in memory
   if (doom_wad_data)

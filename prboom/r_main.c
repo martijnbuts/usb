@@ -491,19 +491,8 @@ static void R_SetupFrame (player_t *player)
     oviewer = player->mo;
   }
 
-  if (NoInterpolate || tic_vars.step == 0)
-  {
-    tic_vars.frac = FRACUNIT;
-  }
-  else
-  {
-    fixed_t frac = (fixed_t)((I_GetTimeMS() - tic_vars.start) * FRACUNIT / tic_vars.step);
-    if (frac < 0)
-        frac = 0;
-    if (frac > FRACUNIT)
-        frac = FRACUNIT;
-    tic_vars.frac = frac;
-  }
+  /* The part of the current tic that has passed, from the clock that also makes the tics */
+  tic_vars.frac = NoInterpolate || !movement_smooth ? FRACUNIT : I_GetTimeFrac();
 
   R_InterpolateView (player, tic_vars.frac);
 

@@ -238,6 +238,8 @@ void rg_system_vlog(int level, const char *tag, const char *format, va_list args
 
 /* ── Time and system ────────────────────────────────────────────────────────────────────────────────────── */
 int I_GetTimeMS(void) { return (int) (host.time_us() / 1000); }
+bool I_SmoothPicture(void) { return host.smooth; }
+int I_GetTimeFrac(void) { return (int) ((host.time_us() * TICRATE % 1000000) * 65536 / 1000000); }
 int I_GetTime(void) { return (int) (host.time_us() * TICRATE / 1000000); }
 void I_uSleep(unsigned long usecs) { host.sleep_ms(usecs < 1000 ? 1 : usecs / 1000); }
 void I_SleepToNextTic(void) {
@@ -257,6 +259,9 @@ void I_Init(void) {
 /* ── Picture ────────────────────────────────────────────────────────────────────────────────────────────── */
 static uint16_t palette[256];
 static uint32_t frame_count;
+static void *fast_picture;
+#define SMOOTH_FRAME_US 16667
+static uint8_t *fast_colormap;
 int current_palette;
 
 void I_StartFrame(void) {}
@@ -269,6 +274,15 @@ void I_ShutdownGraphics(void) {}
 void I_FinishUpdate(void) {
   frame_count++;
   host.frame(host.context, screens[0].data, palette);
+  if (!movement_smooth)
+    return;
+  /* Pictures between the tics: at most one for each refresh of the display, and always leave some time to others */
+  static int64_t next_frame;
+  const int64_t now = host.time_us();
+  next_frame += SMOOTH_FRAME_US;
+  if (next_frame < now || next_frame > now + SMOOTH_FRAME_US)
+    next_frame = now;
+  host.sleep_ms(next_frame > now + 1000 ? (uint32_t) ((next_frame - now) / 1000) : 1);
 }
 
 void I_SetPalette(int pal) {
@@ -278,13 +292,25 @@ void I_SetPalette(int pal) {
   current_palette = pal;
 }
 
+/* The light table is read for every pixel: a copy in fast memory when the host has some */
+const void *I_FastColormap(const void *lump, size_t size) {
+  if (fast_colormap == NULL && host.alloc_fast != NULL)
+    fast_colormap = host.alloc_fast(size);
+  return fast_colormap != NULL ? memcpy(fast_colormap, lump, size) : lump;
+}
+
 void I_InitGraphics(void) {
   for (int i = 0; i < 3; i++) {
     screens[i].width = SCREENWIDTH;
     screens[i].height = SCREENHEIGHT;
     screens[i].byte_pitch = SCREENWIDTH;
   }
-  screens[0].data = doom_calloc(SCREENWIDTH, SCREENHEIGHT);
+  if (host.alloc_fast != NULL)
+    screens[0].data = fast_picture = host.alloc_fast(SCREENWIDTH * SCREENHEIGHT);
+  if (screens[0].data != NULL)
+    memset(screens[0].data, 0, SCREENWIDTH * SCREENHEIGHT);
+  else
+    screens[0].data = doom_calloc(SCREENWIDTH, SCREENHEIGHT);
   if (screens[0].data == NULL)
     doom_panic("No memory for the picture");
   screens[0].not_on_heap = true;
@@ -603,6 +629,10 @@ bool doom_engine_run(const struct doom_host *new_host, struct doom_result *resul
     blocks = next;
     result->leaked_blocks++;
   }
+  if (fast_picture != NULL)
+    host.release(fast_picture);
+  if (fast_colormap != NULL)
+    host.release(fast_colormap);
   result->error = has_error;
   memcpy(result->message, error_text, sizeof(error_text));
   result->peak_memory = memory_peak;

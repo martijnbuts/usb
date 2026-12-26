@@ -376,7 +376,7 @@ static void R_InitColormaps(void)
   lastcolormaplump  = W_CheckNumForName("C_END");
   numcolormaps = MAX(lastcolormaplump - firstcolormaplump, 1);
   colormaps = Z_Malloc(sizeof(*colormaps) * numcolormaps, PU_STATIC, 0);
-  colormaps[0] = W_CacheLumpName("COLORMAP");
+  colormaps[0] = I_FastColormap(W_CacheLumpName("COLORMAP"), W_LumpLength(W_GetNumForName("COLORMAP")));
   for (int i = 1; i<numcolormaps; i++)
     colormaps[i] = W_CacheLumpNum(i+firstcolormaplump);
 }

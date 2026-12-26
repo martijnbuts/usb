@@ -38,6 +38,9 @@ bool I_StartDisplay(void);
 void I_EndDisplay(void);
 
 int I_GetTimeMS(void);  // Clock time
+bool I_SmoothPicture(void);  // Draw between the tics as well
+const void *I_FastColormap(const void *lump, size_t size);
+int I_GetTimeFrac(void);  // Part of the current tic that has passed, 0 to FRACUNIT
 int I_GetTime(void);    // Tics
 void I_uSleep(unsigned long usecs);
 void I_SleepToNextTic(void);
