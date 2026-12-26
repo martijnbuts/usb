@@ -418,7 +418,7 @@ static void R_DoDrawPlane(visplane_t *pl)
       int stop, light;
       draw_span_vars_t dsvars;
 
-      dsvars.source = W_CacheLumpNum(firstflat + flattranslation[pl->picnum]);
+      dsvars.source = R_GetFlat(flattranslation[pl->picnum]);
 
       xoffs = pl->xoffs;  // killough 2/28/98: Add offsets
       yoffs = pl->yoffs;
@@ -439,7 +439,6 @@ static void R_DoDrawPlane(visplane_t *pl)
          R_MakeSpans(x,pl->top[x-1],pl->bottom[x-1],
                      pl->top[x],pl->bottom[x], &dsvars);
 
-      W_UnlockLumpNum(firstflat + flattranslation[pl->picnum]);
     }
   }
 }

@@ -109,6 +109,28 @@ const byte *R_GetTextureColumn(const rpatch_t *texpatch, int col) {
 }
 
 //
+// R_GetFlat
+// The host may keep the WAD in flash. The floors on the screen are read all
+// the time, and normal memory is faster.
+//
+const byte *R_GetFlat(int flat) {
+  static const byte **flats;
+  if (!flats)
+    flats = Z_Calloc(numflats, sizeof(*flats), PU_STATIC, 0);
+  if (!flats[flat]) {
+    byte *copy = Z_Malloc(64*64, PU_STATIC, 0);
+    const int lump = firstflat + flat;
+    const byte *source = W_CacheLumpNum(lump);
+    const int size = W_LumpLength(lump);
+    memset(copy, 0, 64*64);
+    memcpy(copy, source, MIN(size, 64*64));
+    W_UnlockLumpNum(lump);
+    flats[flat] = copy;
+  }
+  return flats[flat];
+}
+
+//
 // R_InitTextures
 // Initializes the texture list
 //  with the textures from the world map.

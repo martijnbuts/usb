@@ -75,6 +75,7 @@ extern texture_t **textures;
 
 
 const byte *R_GetTextureColumn(const rpatch_t *texpatch, int col);
+const byte *R_GetFlat(int flat);
 
 
 // I/O, setting up the stuff.
