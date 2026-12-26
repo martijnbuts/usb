@@ -272,6 +272,12 @@ static void R_RenderSegLoop (void)
 
   R_SetDefaultDrawColumnVars(&dcvars);
 
+  // Once for the whole wall instead of for every column
+  const rpatch_t *const mid_patch = midtexture ? R_CacheTextureCompositePatchNum(midtexture) : NULL;
+  const rpatch_t *const top_patch = !midtexture && toptexture ? R_CacheTextureCompositePatchNum(toptexture) : NULL;
+  const rpatch_t *const bottom_patch = !midtexture && bottomtexture ? R_CacheTextureCompositePatchNum(bottomtexture) : NULL;
+  const int need_neighbours = drawvars.filterwall != RDRAW_FILTER_POINT;
+
   rendered_segs++;
   for ( ; rw_x < rw_stopx ; rw_x++)
     {
@@ -350,13 +356,14 @@ static void R_RenderSegLoop (void)
           dcvars.yl = yl;     // single sided line
           dcvars.yh = yh;
           dcvars.texturemid = rw_midtexturemid;
-          tex_patch = R_CacheTextureCompositePatchNum(midtexture);
+          tex_patch = mid_patch;
           dcvars.source = R_GetTextureColumn(tex_patch, texturecolumn);
-          dcvars.prevsource = R_GetTextureColumn(tex_patch, texturecolumn-1);
-          dcvars.nextsource = R_GetTextureColumn(tex_patch, texturecolumn+1);
+          if (need_neighbours) {
+            dcvars.prevsource = R_GetTextureColumn(tex_patch, texturecolumn-1);
+            dcvars.nextsource = R_GetTextureColumn(tex_patch, texturecolumn+1);
+          }
           dcvars.texheight = midtexheight;
           colfunc (&dcvars);
-          R_UnlockTextureCompositePatchNum(midtexture);
           tex_patch = NULL;
           ceilingclip[rw_x] = viewheight;
           floorclip[rw_x] = -1;
@@ -379,13 +386,14 @@ static void R_RenderSegLoop (void)
                   dcvars.yl = yl;
                   dcvars.yh = mid;
                   dcvars.texturemid = rw_toptexturemid;
-                  tex_patch = R_CacheTextureCompositePatchNum(toptexture);
+                  tex_patch = top_patch;
                   dcvars.source = R_GetTextureColumn(tex_patch,texturecolumn);
-                  dcvars.prevsource = R_GetTextureColumn(tex_patch,texturecolumn-1);
-                  dcvars.nextsource = R_GetTextureColumn(tex_patch,texturecolumn+1);
+                  if (need_neighbours) {
+                    dcvars.prevsource = R_GetTextureColumn(tex_patch,texturecolumn-1);
+                    dcvars.nextsource = R_GetTextureColumn(tex_patch,texturecolumn+1);
+                  }
                   dcvars.texheight = toptexheight;
                   colfunc (&dcvars);
-                  R_UnlockTextureCompositePatchNum(toptexture);
                   tex_patch = NULL;
                   ceilingclip[rw_x] = mid;
                 }
@@ -413,13 +421,14 @@ static void R_RenderSegLoop (void)
                   dcvars.yl = mid;
                   dcvars.yh = yh;
                   dcvars.texturemid = rw_bottomtexturemid;
-                  tex_patch = R_CacheTextureCompositePatchNum(bottomtexture);
+                  tex_patch = bottom_patch;
                   dcvars.source = R_GetTextureColumn(tex_patch, texturecolumn);
-                  dcvars.prevsource = R_GetTextureColumn(tex_patch, texturecolumn-1);
-                  dcvars.nextsource = R_GetTextureColumn(tex_patch, texturecolumn+1);
+                  if (need_neighbours) {
+                    dcvars.prevsource = R_GetTextureColumn(tex_patch, texturecolumn-1);
+                    dcvars.nextsource = R_GetTextureColumn(tex_patch, texturecolumn+1);
+                  }
                   dcvars.texheight = bottomtexheight;
                   colfunc (&dcvars);
-                  R_UnlockTextureCompositePatchNum(bottomtexture);
                   tex_patch = NULL;
                   floorclip[rw_x] = mid;
                 }
@@ -448,6 +457,13 @@ static void R_RenderSegLoop (void)
       topfrac += topstep;
       bottomfrac += bottomstep;
     }
+
+  if (mid_patch)
+    R_UnlockTextureCompositePatchNum(midtexture);
+  if (top_patch)
+    R_UnlockTextureCompositePatchNum(toptexture);
+  if (bottom_patch)
+    R_UnlockTextureCompositePatchNum(bottomtexture);
 }
 
 // killough 5/2/98: move from r_main.c, made static, simplified

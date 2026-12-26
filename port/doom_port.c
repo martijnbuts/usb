@@ -274,16 +274,20 @@ bool I_StartDisplay(void) { return true; }
 void I_UpdateVideoMode(void) {}
 void I_ShutdownGraphics(void) {}
 
+static uint32_t prepare_us, draw_us;
+static int64_t view_start;
+
 void I_WaitFrame(void) {
-  if (frame_pending)
-    host.wait_frame(host.context);
+  if (!frame_pending)
+    return;
   frame_pending = false;
+  const int64_t start = host.time_us();
+  host.wait_frame(host.context);
+  view_start += host.time_us() - start;
 }
 
 int I_HasTwoCores(void) { return host.run_on_both != NULL; }
 
-static uint32_t prepare_us, draw_us;
-static int64_t view_start;
 
 void I_ViewStart(void) { view_start = host.time_us(); }
 
