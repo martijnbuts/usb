@@ -107,6 +107,28 @@ static void R_DRAWSPAN_FUNCNAME(draw_span_vars_t *dsvars)
   const byte *dither_colormaps[2] = { dsvars->colormap, dsvars->nextcolormap };
 #endif
 
+#if (R_DRAWSPAN_PIPELINE_BITS == 8) && !(R_DRAWSPAN_PIPELINE & (RDC_DITHERZ|RDC_BILINEAR|RDC_ROUNDED))
+  /* Whole words: four pixels at a time, so memory is written a quarter as often */
+  #define NEXT_PIXEL(shift) \
+    word |= (unsigned) colormap[source[((xfrac >> 16) & 63) | ((yfrac >> 10) & 4032)]] << (shift); \
+    xfrac += xstep; \
+    yfrac += ystep
+  while (count && ((size_t) dest & 3)) {
+    unsigned word = 0;
+    NEXT_PIXEL(0);
+    *dest++ = word;
+    count--;
+  }
+  for (; count >= 4; count -= 4, dest += 4) {
+    unsigned word = 0;
+    NEXT_PIXEL(0);
+    NEXT_PIXEL(8);
+    NEXT_PIXEL(16);
+    NEXT_PIXEL(24);
+    *(unsigned *) dest = word;
+  }
+  #undef NEXT_PIXEL
+#endif
   while (count) {
 #if ((R_DRAWSPAN_PIPELINE_BITS != 8) && (R_DRAWSPAN_PIPELINE & RDC_BILINEAR))
     // truecolor bilinear filtered
