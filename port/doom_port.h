@@ -12,6 +12,8 @@ void I_WaitFrame(void);
 void I_NextFrame(int first_row);
 
 int I_HasTwoCores(void);
+/* In how many strips to draw the view */
+int I_Strips(void);
 /* The 3D view starts here, for doom_engine_times() */
 void I_ViewStart(void);
 /* Calls work on two cores at the same time and returns when both are done */

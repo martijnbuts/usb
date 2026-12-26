@@ -303,6 +303,8 @@ void I_NextFrame(int first_row) {
   memcpy(screens[0].data + first_row * SCREENWIDTH, last + first_row * SCREENWIDTH, (SCREENHEIGHT - first_row) * SCREENWIDTH);
 }
 
+int I_Strips(void) { return host.strips > 0 ? host.strips : 10; }
+
 int I_HasTwoCores(void) { return host.run_on_both != NULL; }
 
 

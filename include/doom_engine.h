@@ -55,6 +55,7 @@ struct doom_host {
   void (*wait_frame)(void *context); /* returns when the pixels are no longer read; may be NULL */
   /* Calls work(argument) on two cores at the same time and returns when both are done. NULL to draw with one core. */
   void (*run_on_both)(void *context, void (*work)(void *argument), void *argument);
+  int strips; /* the 3D view is drawn in this many strips by two cores, at most 16; 0 for the default */
   bool (*poll_event)(void *context, struct doom_event *event);
   /* The sound is ready: doom_engine_audio() may be called from another thread until audio_stop returns.
      Both may be NULL for no sound. audio_stop must wait until no call is running. */

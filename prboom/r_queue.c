@@ -12,31 +12,45 @@
 #include <stdint.h>
 #include <string.h>
 
-#define STRIPS 16
-#define COMMANDS 8192
-#define NONE 0xffff
+#define MAX_STRIPS 16
+/* Slow memory is read and written in lines of 64 bytes, so commands are small and those of a strip lie together */
+#define CHUNK_COMMANDS 63
+#define CHUNKS 256
+#define MAX_HEIGHTS 16
 
-enum { DRAW_COLUMN, DRAW_TRANSLUCENT, DRAW_TRANSLATED, DRAW_FUZZ, DRAW_SPAN };
+enum { DRAW_COLUMN, DRAW_SPAN, DRAW_FUZZ, DRAW_TABLE }; /* DRAW_TABLE: a struct extra follows */
 
 struct command {
   const byte *source;
-  const byte *colormap;
-  const byte *table; /* translation or translucency */
-  int frac, step;    /* a fuzz column has its position in the fuzz table in frac */
   union {
-    int height;                        /* column: 0 or the height of the texture */
-    struct { uint16_t yfrac, ystep; }; /* span: only 6.10 bits matter, the texture is 64 high */
+    int frac;           /* column; a fuzz column has its position in the fuzz table here */
+    unsigned position;  /* span: y and x in the texture, 6.10 bits each, so one addition moves both */
   };
-  uint16_t x : 12, type : 4; /* x within the strip */
-  uint16_t y, count, next;
+  unsigned step;        /* column: the lowest 4 bits are the number of the height */
+  unsigned x : 6, y : 9, count : 9, light : 6, type : 2; /* x within the strip, light: row of the colormap */
 };
 
-int r_queue_active;
-int r_queue_count;
+struct extra {
+  const byte *table;
+  int translucent;
+  int unused[2];
+};
 
-static struct command *commands;
-static uint16_t first[STRIPS], last[STRIPS];
-static int strip_width, strip_height;
+struct chunk {
+  struct command commands[CHUNK_COMMANDS];
+  struct chunk *next;
+  int count;
+  int unused[2];
+};
+_Static_assert(sizeof(struct command) == 16 && sizeof(struct extra) == 16 && sizeof(struct chunk) == 1024, "size");
+
+int r_queue_active;
+int r_queue_count; /* chunks in use */
+
+static struct chunk *chunks;
+static struct chunk *first[MAX_STRIPS], *last[MAX_STRIPS];
+static int strips, strip_width, strip_height;
+static int heights[MAX_HEIGHTS], height_count;
 static byte *strip_memory[2];
 static size_t strip_size;
 static int drawn_before; /* the picture already holds a part of this view */
@@ -79,24 +93,27 @@ static const signed char FUZZ[FUZZTABLE] = {
     } while (--count); \
   }
 
-static void draw_column(const struct command *c, byte *dest, int pitch) {
-  const byte *source = c->source, *colormap = c->colormap, *table = c->table;
-  const int step = c->step, height = c->height;
+static void draw_column(const struct command *c, byte *dest, int pitch, const struct extra *extra) {
+  const byte *source = c->source, *colormap = fullcolormap + c->light * 256;
+  const int step = c->step & ~15, height = heights[c->step & 15];
   int frac = c->frac, count = c->count;
 #define OPAQUE(texel) colormap[texel]
 #define TRANSLATED(texel) colormap[table[texel]]
 #define TRANSLUCENT(texel) table[(*dest << 8) + colormap[texel]]
-  if (c->type == DRAW_COLUMN) {
+  if (extra == NULL) {
     COLUMN_LOOP(OPAQUE)
-  } else if (c->type == DRAW_TRANSLATED) {
-    COLUMN_LOOP(TRANSLATED)
   } else {
-    COLUMN_LOOP(TRANSLUCENT)
+    const byte *table = extra->table;
+    if (extra->translucent) {
+      COLUMN_LOOP(TRANSLUCENT)
+    } else {
+      COLUMN_LOOP(TRANSLATED)
+    }
   }
 }
 
 static void draw_fuzz(const struct command *c, byte *dest, int pitch) {
-  const byte *colormap = c->colormap + 6 * 256;
+  const byte *colormap = fullcolormap + 6 * 256;
   int position = c->frac;
   for (int count = c->count; count > 0; count--, dest += pitch) {
     *dest = colormap[dest[FUZZ[position] * pitch]];
@@ -106,11 +123,9 @@ static void draw_fuzz(const struct command *c, byte *dest, int pitch) {
 }
 
 static void draw_span(const struct command *c, byte *dest) {
-  const byte *source = c->source, *colormap = c->colormap;
-  /* Both positions in one number: 6.10 bits each, so one addition moves both */
-  unsigned position = (unsigned) c->yfrac << 16 | ((unsigned) c->frac & 0xffff);
-  /* A negative step of x borrows from y, which its carry gives back */
-  const unsigned step = ((unsigned) c->ystep << 16) + (int16_t) c->step;
+  const byte *source = c->source, *colormap = fullcolormap + c->light * 256;
+  unsigned position = c->position;
+  const unsigned step = c->step;
   unsigned count = c->count;
 #define TEXEL ((unsigned) colormap[source[(position >> 20 & 4032) | (position >> 10 & 63)]])
   while (count && ((size_t) dest & 3)) {
@@ -144,23 +159,34 @@ static void copy_strip(byte *to, int to_pitch, const byte *from, int from_pitch,
 static void draw_strips(void *unused) {
   byte *const memory = strip_memory[atomic_fetch_add(&next_memory, 1)];
   int strip;
-  while ((strip = atomic_fetch_add(&next_strip, 1)) < STRIPS) {
+  while ((strip = atomic_fetch_add(&next_strip, 1)) < strips) {
     const int left = strip * strip_width;
     const int width = MIN(strip_width, viewwidth - left);
-    if (width <= 0 || first[strip] == NONE)
+    if (width <= 0 || first[strip] == NULL)
       continue;
     byte *const picture = drawvars.byte_topleft + left;
     if (drawn_before)
       copy_strip(memory, strip_width, picture, drawvars.byte_pitch, width);
-    for (int i = first[strip]; i != NONE; i = commands[i].next) {
-      const struct command *c = &commands[i];
-      byte *dest = memory + c->y * strip_width + c->x;
-      if (c->type == DRAW_SPAN)
-        draw_span(c, dest);
-      else if (c->type == DRAW_FUZZ)
-        draw_fuzz(c, dest, strip_width);
-      else
-        draw_column(c, dest, strip_width);
+    for (const struct chunk *chunk = first[strip]; chunk != NULL; chunk = chunk->next) {
+      const struct command *const end = chunk->commands + chunk->count;
+      for (const struct command *c = chunk->commands; c < end; c++) {
+        byte *dest = memory + c->y * strip_width + c->x;
+        switch (c->type) {
+          case DRAW_COLUMN:
+            draw_column(c, dest, strip_width, NULL);
+            break;
+          case DRAW_SPAN:
+            draw_span(c, dest);
+            break;
+          case DRAW_FUZZ:
+            draw_fuzz(c, dest, strip_width);
+            break;
+          case DRAW_TABLE:
+            draw_column(c, dest, strip_width, (const struct extra *) (c + 1));
+            c++;
+            break;
+        }
+      }
     }
     copy_strip(picture, drawvars.byte_pitch, memory, strip_width, width);
   }
@@ -168,8 +194,8 @@ static void draw_strips(void *unused) {
 
 static void clear(void) {
   r_queue_count = 0;
-  for (int i = 0; i < STRIPS; i++)
-    first[i] = last[i] = NONE;
+  for (int i = 0; i < MAX_STRIPS; i++)
+    first[i] = last[i] = NULL;
 }
 
 void R_QueueFlush(void) {
@@ -189,17 +215,23 @@ void R_QueueFlush(void) {
 }
 
 /* ── Writing down ── */
-static struct command *add(int strip) {
-  if (r_queue_count == COMMANDS)
-    R_QueueFlush();
-  const int index = r_queue_count++;
-  commands[index].next = NONE;
-  if (first[strip] == NONE)
-    first[strip] = index;
-  else
-    commands[last[strip]].next = index;
-  last[strip] = index;
-  return &commands[index];
+static struct command *add(int strip, int count) {
+  struct chunk *chunk = last[strip];
+  if (chunk == NULL || chunk->count + count > CHUNK_COMMANDS) {
+    if (r_queue_count == CHUNKS)
+      R_QueueFlush();
+    struct chunk *const fresh = &chunks[r_queue_count++];
+    fresh->next = NULL;
+    fresh->count = 0;
+    if (first[strip] == NULL)
+      first[strip] = fresh;
+    else
+      last[strip]->next = fresh;
+    last[strip] = chunk = fresh;
+  }
+  struct command *const c = &chunk->commands[chunk->count];
+  chunk->count += count;
+  return c;
 }
 
 static struct command *add_column(draw_column_vars_t *dcvars, int type) {
@@ -210,33 +242,51 @@ static struct command *add_column(draw_column_vars_t *dcvars, int type) {
   if ((unsigned) dcvars->x >= viewwidth || dcvars->yl < 0 || dcvars->yh >= viewheight)
     I_Error("R_Queue: %i to %i at %i", dcvars->yl, dcvars->yh, dcvars->x);
 #endif
+  int frac = dcvars->texturemid + (dcvars->yl - centery) * dcvars->iscale;
+  int height = dcvars->texheight;
+  /* A piece of a sprite does not repeat, only rounding can put it just above its first pixel */
+  if (dcvars->drawingmasked) {
+    height = 0;
+    if (frac < 0)
+      frac = 0;
+  }
+  int number = 0;
+  while (number < height_count && heights[number] != height)
+    number++;
+  if (number == height_count) {
+    if (height_count == MAX_HEIGHTS) {
+      R_QueueFlush();
+      number = height_count = 0;
+    }
+    heights[height_count++] = height;
+  }
   const int strip = dcvars->x / strip_width;
-  struct command *c = add(strip);
+  struct command *c = add(strip, type == DRAW_TABLE ? 2 : 1);
   c->type = type;
   c->x = dcvars->x - strip * strip_width;
   c->y = dcvars->yl;
   c->count = count;
   c->source = dcvars->source;
-  c->colormap = dcvars->colormap;
-  c->frac = dcvars->texturemid + (dcvars->yl - centery) * dcvars->iscale;
-  c->step = dcvars->iscale;
-  c->height = dcvars->texheight;
+  if (type != DRAW_FUZZ)
+    c->light = (dcvars->colormap - fullcolormap) >> 8;
+  c->frac = frac;
+  c->step = (dcvars->iscale & ~15) | number;
   return c;
 }
 
 static void queue_column(draw_column_vars_t *dcvars) { add_column(dcvars, DRAW_COLUMN); }
 
-static void queue_translucent(draw_column_vars_t *dcvars) {
-  struct command *c = add_column(dcvars, DRAW_TRANSLUCENT);
-  if (c != NULL)
-    c->table = tranmap;
+static void add_table(draw_column_vars_t *dcvars, const byte *table, int translucent) {
+  struct command *c = add_column(dcvars, DRAW_TABLE);
+  if (c == NULL)
+    return;
+  struct extra *const extra = (struct extra *) (c + 1);
+  extra->table = table;
+  extra->translucent = translucent;
 }
 
-static void queue_translated(draw_column_vars_t *dcvars) {
-  struct command *c = add_column(dcvars, DRAW_TRANSLATED);
-  if (c != NULL)
-    c->table = dcvars->translation;
-}
+static void queue_translucent(draw_column_vars_t *dcvars) { add_table(dcvars, tranmap, 1); }
+static void queue_translated(draw_column_vars_t *dcvars) { add_table(dcvars, dcvars->translation, 0); }
 
 static void queue_fuzz(draw_column_vars_t *dcvars) {
   /* It reads the pixels above and below */
@@ -247,7 +297,6 @@ static void queue_fuzz(draw_column_vars_t *dcvars) {
   struct command *c = add_column(dcvars, DRAW_FUZZ);
   if (c == NULL)
     return;
-  c->colormap = fullcolormap;
   c->frac = fuzz_position;
   fuzz_position = (fuzz_position + c->count) % FUZZTABLE;
 }
@@ -268,20 +317,21 @@ R_DrawColumn_f R_QueueColumnFunc(enum column_pipeline_e type) {
 void R_QueueSpan(draw_span_vars_t *dsvars) {
   int x = dsvars->x1;
   unsigned xfrac = dsvars->xfrac, yfrac = dsvars->yfrac;
+  /* A negative step of x borrows from y, which its carry gives back */
+  const unsigned step = ((unsigned) dsvars->ystep >> 6 << 16) + (int16_t) (dsvars->xstep >> 6);
+  const int light = (dsvars->colormap - fullcolormap) >> 8;
   while (x <= dsvars->x2) {
     const int strip = x / strip_width;
     const int count = MIN(dsvars->x2 + 1, (strip + 1) * strip_width) - x;
-    struct command *c = add(strip);
+    struct command *c = add(strip, 1);
     c->type = DRAW_SPAN;
     c->x = x - strip * strip_width;
     c->y = dsvars->y;
     c->count = count;
+    c->light = light;
     c->source = dsvars->source;
-    c->colormap = dsvars->colormap;
-    c->frac = xfrac >> 6;
-    c->step = dsvars->xstep >> 6;
-    c->yfrac = yfrac >> 6;
-    c->ystep = dsvars->ystep >> 6;
+    c->position = yfrac >> 6 << 16 | (xfrac >> 6 & 0xffff);
+    c->step = step;
     x += count;
     xfrac += (unsigned) dsvars->xstep * count;
     yfrac += (unsigned) dsvars->ystep * count;
@@ -291,11 +341,17 @@ void R_QueueSpan(draw_span_vars_t *dsvars) {
 void R_QueueBegin(void) {
   if (!I_HasTwoCores() || V_GetMode() != VID_MODE8 || drawvars.filterwall != RDRAW_FILTER_POINT ||
       drawvars.filterfloor != RDRAW_FILTER_POINT || drawvars.filtersprite != RDRAW_FILTER_POINT ||
-      drawvars.filterpatch != RDRAW_FILTER_POINT || drawvars.filterz != RDRAW_FILTER_POINT)
+      drawvars.filterpatch != RDRAW_FILTER_POINT || drawvars.filterz != RDRAW_FILTER_POINT || viewheight > 511)
     return;
-  strip_width = ((viewwidth + STRIPS - 1) / STRIPS + 3) & ~3;
+  /* At most 64 wide */
+  strips = MIN(MAX_STRIPS, I_Strips());
+  strip_width = ((viewwidth + strips - 1) / strips + 3) & ~3;
+  if (strip_width > 64) {
+    strip_width = 64;
+    strips = (viewwidth + 63) / 64;
+  }
   strip_height = viewheight;
-  if (commands == NULL && (commands = malloc(COMMANDS * sizeof(*commands))) == NULL)
+  if (chunks == NULL && (chunks = malloc(CHUNKS * sizeof(*chunks))) == NULL)
     return;
   const size_t size = strip_width * strip_height;
   if (size > strip_size) {
@@ -308,6 +364,7 @@ void R_QueueBegin(void) {
     strip_size = size;
   }
   clear();
+  height_count = 0;
   drawn_before = 0;
   r_queue_active = 1;
 }
