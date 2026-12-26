@@ -9,6 +9,15 @@ ESPHome 2026.12.0-dev (21 Nov 2026), ESP-IDF 6.1.1 (ESPHome's default since
 [`9fb8947`](https://github.com/p1ngb4ck/esphome/commit/9fb894738eb7db8cc642f7e08aad1e957cbaea60)
 (3 Nov 2026) and `usb_host` from this repo (espressif/usb 1.6.1).
 
+> **Update 26 Dec 2026, branch `espressif-usb-1.7.0` (running on the Waveshare 7B, ESP-IDF 6.1.1):**
+> `usb_host` with its patches ported from espressif/usb 1.6.1 to **1.7.0** (see the
+> [changelog](https://github.com/espressif/esp-usb/blob/master/host/usb/CHANGELOG.md)). One of the 68
+> patches had to change; the rest applies as is.
+> - Tested behind a powered hub with `full_speed_only: true`: a USB stick, a keyboard and mouse
+>   receiver and a USB headset were found at 4 of 4 starts. Reading the stick gives 947 KB/s, the
+>   same as with 1.6.1.
+> - Not tested: unplugging during use, and loss of port power while a hub is being set up.
+
 > **Update 21 Nov 2026 (running on the Waveshare 7B, ESP-IDF 6.1.1):** `main` now has everything
 > below: `usb_host` from this repo with espressif/usb **1.6.1**, `usb_hid`, `lvgl_usb_hid`, and
 > `usb_bluetooth` from the fork.
